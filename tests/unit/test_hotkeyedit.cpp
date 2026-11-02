@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QLineEdit>
 #include "../../src/ui/HotkeyEdit.h"
 
 class TestHotkeyEdit : public QObject {
@@ -12,6 +13,8 @@ private slots:
     void testParseIsCaseInsensitive();
     void testRoundTrip();
     void testEmptyAndInvalidInput();
+    void testRecordSuperComboIgnoresSuperKeyPress();
+    void testRecordRussianLayoutNormalizesToLatin();
 };
 
 void TestHotkeyEdit::testSetHotkeyFormatsString() {
@@ -101,6 +104,46 @@ void TestHotkeyEdit::testEmptyAndInvalidInput() {
     // Unknown key name yields no key
     edit.setHotkeyString("Ctrl+NoSuchKey");
     QCOMPARE(edit.key(), 0);
+}
+
+void TestHotkeyEdit::testRecordSuperComboIgnoresSuperKeyPress() {
+    HotkeyEdit edit;
+    QLineEdit *lineEdit = edit.findChild<QLineEdit *>();
+    QVERIFY(lineEdit != nullptr);
+
+    edit.startRecording();
+    QVERIFY(edit.isRecording());
+
+    // Pressing Super_L while Ctrl is held must not prematurely finish recording
+    QKeyEvent superPress(QEvent::KeyPress, Qt::Key_Super_L,
+                         Qt::ControlModifier | Qt::MetaModifier);
+    QCoreApplication::sendEvent(lineEdit, &superPress);
+    QVERIFY(edit.isRecording());
+
+    // Pressing E completes Ctrl+Win+E
+    QKeyEvent ePress(QEvent::KeyPress, Qt::Key_E,
+                     Qt::ControlModifier | Qt::MetaModifier);
+    QCoreApplication::sendEvent(lineEdit, &ePress);
+    QVERIFY(!edit.isRecording());
+    QCOMPARE(edit.key(), static_cast<int>(Qt::Key_E));
+    QCOMPARE(edit.modifiers(), Qt::ControlModifier | Qt::MetaModifier);
+    QCOMPARE(edit.hotkeyString(), QString("Ctrl+Win+E"));
+}
+
+void TestHotkeyEdit::testRecordRussianLayoutNormalizesToLatin() {
+    HotkeyEdit edit;
+    QLineEdit *lineEdit = edit.findChild<QLineEdit *>();
+    QVERIFY(lineEdit != nullptr);
+
+    edit.startRecording();
+    // 0x0423 is Cyrillic 'У', which sits on the physical 'E' key
+    QKeyEvent cyrillicPress(QEvent::KeyPress, 0x0423,
+                            Qt::ShiftModifier | Qt::MetaModifier);
+    QCoreApplication::sendEvent(lineEdit, &cyrillicPress);
+    QVERIFY(!edit.isRecording());
+    QCOMPARE(edit.key(), static_cast<int>(Qt::Key_E));
+    QCOMPARE(edit.modifiers(), Qt::ShiftModifier | Qt::MetaModifier);
+    QCOMPARE(edit.hotkeyString(), QString("Shift+Win+E"));
 }
 
 QTEST_MAIN(TestHotkeyEdit)

@@ -19,6 +19,16 @@ int main(int argc, char *argv[]) {
 
   qInfo() << "=== TinyTools" << Constants::APP_VERSION << "startup ===";
 
+#ifdef __linux__
+  // Use the X11/XWayland (xcb) QPA plugin by default when an X display is
+  // available. Qt's Wayland plugin does not implement QWindow::setOpacity()
+  // (window transparency), WindowStaysOnTopHint, or global window positioning.
+  if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") &&
+      !qEnvironmentVariableIsEmpty("DISPLAY")) {
+    qputenv("QT_QPA_PLATFORM", "xcb");
+  }
+#endif
+
   try {
     QApplication app(argc, argv);
     // Tray application: keep running when all windows are closed/hidden.

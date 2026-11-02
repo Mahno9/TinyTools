@@ -27,6 +27,31 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <windowsx.h>
+#elif defined(__linux__)
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+static constexpr int kX11PropertyNotify = PropertyNotify;
+#undef Bool
+#undef Status
+#undef None
+#undef KeyPress
+#undef KeyRelease
+#undef FocusIn
+#undef FocusOut
+#undef FontChange
+#undef CursorShape
+#undef Expose
+#undef PropertyNotify
+
+namespace {
+Display *sharedX11Display() {
+  if (!QGuiApplication::platformName().contains(QLatin1String("xcb"))) {
+    return nullptr;
+  }
+  static Display *s_display = XOpenDisplay(nullptr);
+  return s_display;
+}
+} // namespace
 #endif
 
 MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
@@ -44,7 +69,7 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
 
   resize(config->getWindowWidth(), config->getWindowHeight());
   move(config->getWindowX(), config->getWindowY());
-  setWindowOpacity(config->getWindowOpacity() / 100.0);
+  setOpacity(config->getWindowOpacity());
   applyWebViewTheme(config->getDarkTheme());
 
   // Connect to ResourceManager signals
@@ -94,6 +119,7 @@ void MainWindow::setupUI() {
   // Custom Title Bar (Drag Handle)
   m_dragHandle = new QWidget(this);
   m_dragHandle->setFixedHeight(30);
+  m_dragHandle->setAttribute(Qt::WA_StyledBackground, true);
   // Needed for edge-resize cursor feedback without a button held down.
   m_dragHandle->setMouseTracking(true);
 
@@ -152,8 +178,10 @@ void MainWindow::setupWindowFlags(bool alwaysOnTop) {
     flags |= Qt::WindowStaysOnTopHint;
   }
   setWindowFlags(flags);
+#ifdef Q_OS_WIN
   setAttribute(Qt::WA_TranslucentBackground);
   setAttribute(Qt::WA_NoSystemBackground);
+#endif
 }
 
 void MainWindow::setupWebView() {
@@ -368,6 +396,58 @@ void MainWindow::showAndActivate() {
       SetForegroundWindow(hwnd);
     }
   }
+#elif defined(__linux__)
+  if (Display *dpy = sharedX11Display()) {
+    const Window w = static_cast<Window>(winId());
+    if (w) {
+      // Obtain a current X11 server timestamp via a dummy property change so
+      // Mutter/GNOME Shell activates the window immediately instead of showing
+      // a "TinyTools is ready" focus-stealing notification.
+      const Atom tsAtom = XInternAtom(dpy, "_TINYTOOLS_TIMESTAMP_PING", False);
+      const Atom userTimeAtom = XInternAtom(dpy, "_NET_WM_USER_TIME", False);
+      const Atom activeWinAtom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+
+      XSelectInput(dpy, w, PropertyChangeMask);
+      unsigned char dummy = 0;
+      XChangeProperty(dpy, w, tsAtom, XA_CARDINAL, 8, PropModeReplace, &dummy, 1);
+      XFlush(dpy);
+
+      Time serverTime = CurrentTime;
+      XEvent propEv;
+      if (XCheckTypedWindowEvent(dpy, w, kX11PropertyNotify, &propEv)) {
+        serverTime = propEv.xproperty.time;
+      } else {
+        XSync(dpy, False);
+        if (XCheckTypedWindowEvent(dpy, w, kX11PropertyNotify, &propEv)) {
+          serverTime = propEv.xproperty.time;
+        }
+      }
+      XSelectInput(dpy, w, NoEventMask);
+
+      if (serverTime != CurrentTime) {
+        const unsigned long ts = static_cast<unsigned long>(serverTime);
+        XChangeProperty(dpy, w, userTimeAtom, XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(&ts), 1);
+      }
+
+      XEvent xev = {};
+      xev.xclient.type = ClientMessage;
+      xev.xclient.serial = 0;
+      xev.xclient.send_event = True;
+      xev.xclient.display = dpy;
+      xev.xclient.window = w;
+      xev.xclient.message_type = activeWinAtom;
+      xev.xclient.format = 32;
+      xev.xclient.data.l[0] = 2; // 2 = pager / direct user action
+      xev.xclient.data.l[1] = static_cast<long>(serverTime);
+      xev.xclient.data.l[2] = 0;
+
+      XSendEvent(dpy, DefaultRootWindow(dpy), False,
+                 SubstructureRedirectMask | SubstructureNotifyMask, &xev);
+      XMapRaised(dpy, w);
+      XFlush(dpy);
+    }
+  }
 #endif
 
   raise();
@@ -405,12 +485,14 @@ void MainWindow::toggleAlwaysOnTop() {
   } else {
     flags |= Qt::WindowStaysOnTopHint;
   }
-  // setWindowFlags() hides the window; only re-show if it was visible so
-  // toggling from the tray does not pop up a hidden window.
+  // setWindowFlags() hides the window and recreates the native handle; only
+  // re-show if it was visible so toggling from the tray does not pop up a
+  // hidden window, and re-apply opacity to the new native handle.
   setWindowFlags(flags);
   if (wasVisible) {
     show();
   }
+  setOpacity(AppConfig::instance()->getWindowOpacity());
 }
 
 void MainWindow::applyWebViewTheme(bool darkTheme) {
@@ -505,7 +587,6 @@ void MainWindow::onSettingsRequested() {
 
 void MainWindow::applySettings() {
   AppConfig *config = AppConfig::instance();
-  setWindowOpacity(config->getWindowOpacity() / 100.0);
 
   bool alwaysOnTop = config->getAlwaysOnTop();
   bool currentlyOnTop = (windowFlags() & Qt::WindowStaysOnTopHint);
@@ -513,11 +594,16 @@ void MainWindow::applySettings() {
     toggleAlwaysOnTop();
   }
 
+  setOpacity(config->getWindowOpacity());
   applyWebViewTheme(config->getDarkTheme());
 }
 
 void MainWindow::setOpacity(int value) {
-  setWindowOpacity(value / 100.0);
+  const qreal opacity = qBound(0.2, value / 100.0, 1.0);
+  setWindowOpacity(opacity);
+  if (QWindow *win = windowHandle()) {
+    win->setOpacity(opacity);
+  }
 
 #ifdef Q_OS_WIN
   // Direct Windows API: SetLayeredWindowAttributes bypasses Qt caching and
@@ -530,6 +616,20 @@ void MainWindow::setOpacity(int value) {
     }
     BYTE alpha = static_cast<BYTE>((value * 255) / 100);
     SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+  }
+#elif defined(__linux__)
+  if (testAttribute(Qt::WA_WState_Created)) {
+    if (Display *dpy = sharedX11Display()) {
+      const Window w = static_cast<Window>(winId());
+      if (w) {
+        const Atom atom = XInternAtom(dpy, "_NET_WM_WINDOW_OPACITY", False);
+        const unsigned long alpha = static_cast<unsigned long>(
+            opacity * static_cast<double>(0xFFFFFFFFUL));
+        XChangeProperty(dpy, w, atom, XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(&alpha), 1);
+        XFlush(dpy);
+      }
+    }
   }
 #endif
 }
@@ -677,6 +777,11 @@ void MainWindow::changeEvent(QEvent *event) {
       hide();
     }
   }
+}
+
+void MainWindow::showEvent(QShowEvent *event) {
+  QMainWindow::showEvent(event);
+  setOpacity(AppConfig::instance()->getWindowOpacity());
 }
 
 void MainWindow::hideEvent(QHideEvent *event) {

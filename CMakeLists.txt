@@ -12,6 +12,11 @@ find_package(Qt6 REQUIRED COMPONENTS
     WebEngineWidgets
 )
 
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    find_package(X11 REQUIRED)
+endif()
+
 # Enable automatic MOC, UIC, and RCC
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
@@ -62,6 +67,8 @@ target_link_libraries(TinyTools PRIVATE
 
 if(WIN32)
     target_link_libraries(TinyTools PRIVATE dwmapi)
+elseif(UNIX AND NOT APPLE)
+    target_link_libraries(TinyTools PRIVATE Qt6::DBus X11::X11)
 endif()
 
 # Windows-specific settings
@@ -106,6 +113,8 @@ function(add_unit_test TEST_NAME)
     )
     if(WIN32)
         target_link_libraries(${TEST_NAME} PRIVATE dwmapi)
+    elseif(UNIX AND NOT APPLE)
+        target_link_libraries(${TEST_NAME} PRIVATE Qt6::DBus X11::X11)
     endif()
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
     # Offscreen platform: tests must not depend on a visible desktop session.

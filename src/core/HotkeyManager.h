@@ -30,10 +30,13 @@ namespace HotkeyType {
 
 class HotkeyManager : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "com.tinytools.HotkeyManager")
 
 public:
     explicit HotkeyManager(QObject* parent = nullptr);
     ~HotkeyManager();
+
+    static HotkeyManager* instance();
 
     bool registerHotkey(HotkeyType::Type type, int key, Qt::KeyboardModifiers modifiers);
     bool unregisterHotkey(HotkeyType::Type type);
@@ -51,6 +54,9 @@ public:
     void setEnabled(bool enabled);
     bool isEnabled() const { return m_enabled; }
 
+public slots:
+    Q_SCRIPTABLE void triggerHotkey(int type);
+
 protected:
     bool nativeEventFilter(const QByteArray& eventType,
                           void* message,
@@ -58,6 +64,9 @@ protected:
 
 signals:
     void hotkeyPressed(HotkeyType::Type type);
+
+private slots:
+    void onX11Event();
 
 private:
     struct HotkeyData {
@@ -70,8 +79,19 @@ private:
     QMap<HotkeyType::Type, HotkeyData> m_hotkeys;
     bool m_enabled;
     static int s_hotkeyIdCounter;
+    static HotkeyManager* s_instance;
 
-    bool unregisterHotkeyInternal(const HotkeyData& hotkey);
+#ifdef __linux__
+    bool m_useGnomeMediaKeys = false;
+    void* m_x11Display = nullptr;
+    class QSocketNotifier* m_x11Notifier = nullptr;
+#endif
+
+    bool registerPlatformHotkey(HotkeyType::Type type,
+                                HotkeyData& hotkey,
+                                int key,
+                                Qt::KeyboardModifiers modifiers);
+    bool unregisterHotkeyInternal(HotkeyType::Type type, const HotkeyData& hotkey);
     HotkeyData* getHotkeyData(HotkeyType::Type type);
     const HotkeyData* getHotkeyData(HotkeyType::Type type) const;
 

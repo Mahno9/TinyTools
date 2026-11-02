@@ -84,6 +84,13 @@ QTWEBENGINE_RESOURCES_PATH="$bundle/resources"
 QTWEBENGINE_LOCALES_PATH="$bundle/translations/qtwebengine_locales"
 export QTWEBENGINE_RESOURCES_PATH QTWEBENGINE_LOCALES_PATH
 
+# Prefer X11/XWayland (xcb) unless the user explicitly chose a QPA plugin:
+# Qt's Wayland plugin does not support window opacity or always-on-top.
+if [ -z "${QT_QPA_PLATFORM:-}" ] && [ -n "${DISPLAY:-}" ]; then
+    QT_QPA_PLATFORM=xcb
+    export QT_QPA_PLATFORM
+fi
+
 # WebEngine sandbox: an unconfined helper cannot create a user namespace on
 # distributions that restrict them (Ubuntu 23.10+). Apps can opt out here if
 # the sandbox is unavailable; harmless where it works.

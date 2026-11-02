@@ -715,6 +715,8 @@ bool SettingsDialog::validateSettings(QString *error) const {
 }
 
 bool SettingsDialog::saveSettings() {
+  m_mainHotkeyEdit->stopRecording();
+  m_altHotkeyEdit->stopRecording();
   syncPanelsToWorking();
 
   QString error;

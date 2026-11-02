@@ -9,6 +9,7 @@ private slots:
     void testIsRegisteredFalseBeforeRegister();
     void testModifierDetection();
     void testNullHwndUsedByDefault();
+    void testTriggerHotkeySignal();
 };
 
 void TestHotkey::testEnableDisable() {
@@ -54,6 +55,28 @@ void TestHotkey::testNullHwndUsedByDefault() {
         QCOMPARE(manager.getHotkeyKey(HotkeyType::MainToggle), static_cast<int>(Qt::Key_F12));
         QVERIFY(manager.isHotkeyRegistered(HotkeyType::MainToggle));
     }
+}
+
+void TestHotkey::testTriggerHotkeySignal() {
+    HotkeyManager manager;
+    const bool registered = manager.registerHotkey(
+        HotkeyType::MainToggle, Qt::Key_E, Qt::ShiftModifier | Qt::MetaModifier);
+    if (!registered) {
+        QSKIP("Hotkey registration unavailable in this test environment");
+    }
+
+    QSignalSpy spy(&manager, &HotkeyManager::hotkeyPressed);
+    manager.triggerHotkey(HotkeyType::MainToggle);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toInt(), static_cast<int>(HotkeyType::MainToggle));
+
+    manager.setEnabled(false);
+    manager.triggerHotkey(HotkeyType::MainToggle);
+    QCOMPARE(spy.count(), 0);
+
+    manager.setEnabled(true);
+    manager.triggerHotkey(HotkeyType::MainToggle);
+    QCOMPARE(spy.count(), 1);
 }
 
 QTEST_MAIN(TestHotkey)
