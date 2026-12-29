@@ -88,7 +88,8 @@ A struct representing a single tool.
 #### `SettingsDialog`
 - **General Tab**: Window opacity, auto-start, hotkey configuration.
 - **Resources Tab**: 
-    - List of collapsible panels (`ResourcePanel`) for editing resources.
+    - Sidebar with pages and sites; one site page at a time. Scripts open in a separate `ScriptEditor` window.
+    - Colors, icons and the style sheet come from `Theme`.
     - Add/Remove/Reorder functionality.
     - Import/Export presets to JSON.
 

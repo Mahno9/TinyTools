@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/icons">
         <file>icon.png</file>
+        <file>ui/chevron-down.svg</file>
+        <file>ui/chevron-up.svg</file>
     </qresource>
 </RCC>

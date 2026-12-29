@@ -3,91 +3,94 @@
 #include <QDialog>
 #include <QList>
 
-class QSpinBox;
-class QCheckBox;
-class QLineEdit;
-class QPushButton;
-class QTabWidget;
-class QComboBox;
-class QRadioButton;
-class QScrollArea;
-class QVBoxLayout;
 class HotkeyEdit;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QSlider;
+class QSpinBox;
+class QStackedWidget;
 
 /**
- * @brief SettingsDialog provides a two-tab settings interface
+ * @brief Settings window: a sidebar with pages and sites, and one page at a time
  *
- * Tab 1 (General): Window, hotkey, and general settings
- * Tab 2 (Resources): Resource management with collapsible panels
- *
- * Resource edits (including add/delete/import) are transactional: they are
- * held in a working copy and applied to ResourceManager only on OK/Apply.
+ * Site edits (including add, delete, reorder and import) are transactional:
+ * they are held in a working copy and reach ResourceManager only on Save/Apply.
  */
 class SettingsDialog : public QDialog {
-  Q_OBJECT
+    Q_OBJECT
 
 public:
-  explicit SettingsDialog(QWidget *parent = nullptr);
+    explicit SettingsDialog(QWidget* parent = nullptr);
 
 signals:
-  void testOpacity(int value);
+    void testOpacity(int value);
 
 private slots:
-  void onAccepted();
-  void onApplyClicked();
-  void onResetClicked();
-  void onOpacityChanged(int value);
-
-  // Resources tab slots
-  void onAddResourceClicked();
-  void onImportPresetsClicked();
-  void onExportPresetsClicked();
-  void onResourceDeleteClicked(const QString &resourceId);
+    void onAccepted();
+    void onResetClicked();
+    void onAddSiteClicked();
+    void onDeleteSiteClicked();
+    void onImportClicked();
+    void onExportClicked();
+    void onSitesReordered();
 
 private:
-  void setupUI();
-  void setupGeneralTab(QWidget *tab);
-  void setupResourcesTab(QWidget *tab);
-  void loadSettings();
-  bool saveSettings(); // false if validation failed (dialog stays open)
-  void syncPanelsToWorking();
-  bool validateSettings(QString *error) const;
+    enum Page { GeneralPage, HotkeysPage, SitePage };
 
-  // Resource panel management
-  void refreshResourcePanels();
-  QWidget *createResourcePanel(const WebResource &resource);
+    QWidget* createSidebar();
+    QWidget* createFooter();
+    QWidget* createGeneralPage();
+    QWidget* createHotkeysPage();
+    QWidget* createSitePage();
 
-  // Working copy of resources; applied to ResourceManager on save
-  QList<WebResource> m_workingResources;
+    void loadSettings();
+    bool saveSettings(); // false if validation failed (dialog stays open)
+    bool validateSettings(QString* error);
 
-  // Main tab widget
-  QTabWidget *m_tabWidget;
+    void showPage(Page page);
+    void showSite(int index);
+    void refreshSiteList(int selectedIndex = -1);
+    void refreshStartupCombo();
+    void updateSiteItem(int index);
+    void updateScriptRows();
+    void editScript(int script);
+    WebResource* currentSite();
 
-  // === General Tab widgets ===
-  HotkeyEdit *m_mainHotkeyEdit;
-  HotkeyEdit *m_altHotkeyEdit;
+    // Working copy of the sites; applied to ResourceManager on save
+    QList<WebResource> m_sites;
+    int m_siteIndex = -1;
+    bool m_loadingSite = false; // The fields are being filled, not edited
 
-  QCheckBox *m_alwaysOnTopCheckBox;
-  QSpinBox *m_opacitySpinBox;
+    QListWidget* m_pageList = nullptr;
+    QListWidget* m_siteList = nullptr;
+    QStackedWidget* m_pages = nullptr;
+    QPushButton* m_resetButton = nullptr;
 
-  QCheckBox *m_showWindowOnStartupCheckBox;
-  QCheckBox *m_autoStartOnLoginCheckBox;
-  QCheckBox *m_minimizeToTrayCheckBox;
-  QComboBox *m_themeCombo;
+    // General page
+    QComboBox* m_startupCombo = nullptr;
+    QComboBox* m_themeCombo = nullptr;
+    QSlider* m_opacitySlider = nullptr;
+    QCheckBox* m_alwaysOnTopSwitch = nullptr;
+    QCheckBox* m_showOnStartupSwitch = nullptr;
+    QCheckBox* m_autoStartSwitch = nullptr;
+    QCheckBox* m_minimizeToTraySwitch = nullptr;
 
-  // === Resources Tab widgets ===
-  QRadioButton *m_startupLastUsedRadio;
-  QRadioButton *m_startupSelectedRadio;
-  QComboBox *m_defaultResourceCombo;
+    // Hotkeys page
+    HotkeyEdit* m_mainHotkeyEdit = nullptr;
+    HotkeyEdit* m_altHotkeyEdit = nullptr;
 
-  QScrollArea *m_resourceScrollArea;
-  QVBoxLayout *m_resourcePanelsLayout;
-  QList<QWidget *> m_resourcePanels;
+    // Site page
+    QLabel* m_siteIcon = nullptr;
+    QLabel* m_siteTitle = nullptr;
+    QLineEdit* m_siteName = nullptr;
+    QLineEdit* m_siteUrl = nullptr;
+    QSpinBox* m_siteZoom = nullptr;
+    QCheckBox* m_siteEnabled = nullptr;
+    QList<QLabel*> m_scriptPreviews;
 
-  QPushButton *m_importPresetsButton;
-  QPushButton *m_exportPresetsButton;
-  QPushButton *m_addResourceButton;
-
-  QPushButton *m_resetButton;
-  QPushButton *m_applyButton;
+    Q_DISABLE_COPY(SettingsDialog)
 };

@@ -164,7 +164,7 @@ int normalizeKeyEvent(const QKeyEvent *keyEvent) {
 HotkeyEdit::HotkeyEdit(QWidget *parent) : QWidget(parent) {
   QHBoxLayout *layout = new QHBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(4);
+  layout->setSpacing(8);
 
   m_lineEdit = new QLineEdit(this);
   m_lineEdit->setPlaceholderText("Ctrl+Alt+T");
@@ -172,7 +172,8 @@ HotkeyEdit::HotkeyEdit(QWidget *parent) : QWidget(parent) {
 
   m_recordButton = new QPushButton("Record", this);
   m_recordButton->setToolTip("Click and press the desired key combination");
-  m_recordButton->setFixedWidth(70);
+  m_recordButton->setMinimumWidth(84);
+  m_recordButton->setAutoDefault(false);
 
   layout->addWidget(m_lineEdit, 1);
   layout->addWidget(m_recordButton);
@@ -230,7 +231,7 @@ void HotkeyEdit::startRecording() {
   }
 
   m_recording = true;
-  m_recordButton->setText("...");
+  m_recordButton->setText("Cancel");
   m_lineEdit->setText("Press hotkey...");
   m_lineEdit->setFocus();
   m_lineEdit->setReadOnly(true);

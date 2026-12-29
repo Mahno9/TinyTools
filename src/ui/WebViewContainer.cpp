@@ -116,7 +116,7 @@ WebViewContainer::WebViewContainer(QWidget *parent) : QWebEngineView(parent) {
   settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls,
                          true);
   settings->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
-  settings->setAttribute(QWebEngineSettings::AutoLoadIconsForPage, false);
+  settings->setAttribute(QWebEngineSettings::AutoLoadIconsForPage, true);
   settings->setAttribute(QWebEngineSettings::HyperlinkAuditingEnabled, false);
   settings->setAttribute(QWebEngineSettings::ShowScrollBars, false);
   // Disabled: web pages must not read the OS clipboard directly.
@@ -126,6 +126,13 @@ WebViewContainer::WebViewContainer(QWidget *parent) : QWebEngineView(parent) {
 
   connect(page, &QWebEnginePage::loadFinished, this,
           &WebViewContainer::onLoadFinished);
+  connect(page, &QWebEnginePage::loadProgress, this,
+          [this](int progress) { m_progress = progress; });
+  connect(page, &QWebEnginePage::iconChanged, this, [this](const QIcon &icon) {
+    // Null while navigating; a login page of another site has its own icon.
+    if (!icon.isNull() && url().host() == m_resourceUrl.host())
+      emit siteIconChanged(m_resourceId, icon);
+  });
   connect(page, &QWebEnginePage::renderProcessTerminated, this,
           &WebViewContainer::onRenderProcessTerminated);
   connect(page, &QWebEnginePage::newWindowRequested, this,

@@ -4,6 +4,7 @@
 #include "../models/ResourceManager.h"
 #include "../models/WebResource.h"
 #include "SettingsDialog.h"
+#include "Theme.h"
 #include "WebViewContainer.h"
 #include <QAction>
 #include <QAbstractButton>
@@ -14,8 +15,12 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
 #include <QStackedWidget>
@@ -55,6 +60,59 @@ Display *sharedX11Display() {
 } // namespace
 #endif
 
+namespace {
+constexpr int HEADER_HEIGHT = 40;
+constexpr int DRAG_SPACE = 28; // Free header space kept for moving the window
+constexpr int PAGE_RADIUS = 8;
+#ifdef Q_OS_WIN
+constexpr int WINDOW_RADIUS = 11;
+#else
+constexpr int WINDOW_RADIUS = 0; // The window is not translucent here
+#endif
+
+// Web pages cannot be clipped to rounded corners, so this paints the window
+// color over the corners of the page.
+class PageCorners : public QWidget {
+public:
+  explicit PageCorners(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+  }
+
+protected:
+  void resizeEvent(QResizeEvent *) override {
+    const int r = PAGE_RADIUS;
+    QRegion corners(0, 0, r, r);
+    corners += QRect(width() - r, 0, r, r);
+    corners += QRect(0, height() - r, r, r);
+    corners += QRect(width() - r, height() - r, r, r);
+    setMask(corners);
+  }
+
+  void paintEvent(QPaintEvent *) override {
+    QPainterPath outside;
+    outside.addRect(rect());
+    QPainterPath page;
+    page.addRoundedRect(rect(), PAGE_RADIUS, PAGE_RADIUS);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillPath(outside.subtracted(page), Theme::colors().frame);
+  }
+};
+
+QPushButton *createHeaderButton(const QString &iconName, const QString &toolTip,
+                                QWidget *parent) {
+  auto *button = new QPushButton(parent);
+  button->setProperty("kind", "tool");
+  button->setIcon(Theme::icon(iconName));
+  button->setIconSize({17, 17});
+  button->setFixedSize(28, 28);
+  button->setFocusPolicy(Qt::TabFocus); // A click keeps the focus in the page
+  button->setToolTip(toolTip);
+  button->setAccessibleName(toolTip);
+  return button;
+}
+} // namespace
+
 MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
     : QMainWindow(parent), m_clipboardManager(clipboardManager) {
   AppConfig *config = AppConfig::instance();
@@ -72,13 +130,12 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
   move(config->getWindowX(), config->getWindowY());
   fitToScreen();
   setWindowOpacity(config->getWindowOpacity() / 100.0); // showEvent does the rest
-  applyHeaderStyle();
 
   // Open pages keep their old color scheme until they are reloaded.
   // Queued: the signal comes before the palette and WebEngine are updated.
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
           [this]() {
-            applyHeaderStyle();
+            update();
             for (WebViewContainer *view : std::as_const(m_resourceViews)) {
               view->reloadPage();
             }
@@ -132,68 +189,78 @@ void MainWindow::fitToScreen() {
 void MainWindow::setupUI() {
   QWidget *centralWidget = new QWidget(this);
   QVBoxLayout *layout = new QVBoxLayout(centralWidget);
-  layout->setContentsMargins(0, 0, 0, 0);
+  // The free edge around the page is where the window is resized.
+  layout->setContentsMargins(RESIZE_MARGIN, 0, RESIZE_MARGIN, RESIZE_MARGIN);
   layout->setSpacing(0);
   setCentralWidget(centralWidget);
 
-  // Custom Title Bar (Drag Handle)
+  // Custom title bar, also used to drag the window
   m_dragHandle = new QWidget(this);
-  m_dragHandle->setFixedHeight(30);
-  // The window background is translucent, so the header paints its own.
-  m_dragHandle->setAutoFillBackground(true);
+  m_dragHandle->setFixedHeight(HEADER_HEIGHT);
   // Needed for edge-resize cursor feedback without a button held down.
   m_dragHandle->setMouseTracking(true);
 
-  QHBoxLayout *dragHandleLayout = new QHBoxLayout(m_dragHandle);
-  dragHandleLayout->setContentsMargins(0, 0, 5, 0);
-  dragHandleLayout->setSpacing(5);
+  QHBoxLayout *header = new QHBoxLayout(m_dragHandle);
+  header->setContentsMargins(0, 2, 0, 0);
+  header->setSpacing(2);
 
-  // Settings Button
-  m_settingsButton = new QPushButton("⚙", m_dragHandle);
-  m_settingsButton->setFixedSize(30, 30);
-  connect(m_settingsButton, &QPushButton::clicked, this,
-          &MainWindow::onSettingsRequested);
-  dragHandleLayout->addWidget(m_settingsButton);
-
-  // Tab Bar for Resources
   m_tabBar = new QTabBar(m_dragHandle);
   m_tabBar->setDrawBase(false);
+  m_tabBar->setExpanding(false);
+  m_tabBar->setIconSize({18, 18});
+  m_tabBar->setElideMode(Qt::ElideRight);
+  m_tabBar->setFocusPolicy(Qt::TabFocus);
   m_tabBar->setMouseTracking(true);
-  connect(m_tabBar, &QTabBar::currentChanged, this, &MainWindow::onTabChanged);
-
-  // Enable context menu for tabs
   m_tabBar->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_tabBar, &QTabBar::currentChanged, this, &MainWindow::onTabChanged);
   connect(m_tabBar, &QTabBar::customContextMenuRequested, this,
           &MainWindow::onTabContextMenuRequested);
+  header->addWidget(m_tabBar);
+  header->addStretch();
 
-  dragHandleLayout->addWidget(m_tabBar);
+  m_pinButton =
+      createHeaderButton("pin", tr("Keep on top of other windows"), m_dragHandle);
+  m_pinButton->setCheckable(true);
+  connect(m_pinButton, &QPushButton::clicked, this,
+          &MainWindow::toggleAlwaysOnTop);
+  header->addWidget(m_pinButton);
+
+  m_settingsButton = createHeaderButton("settings", tr("Settings"), m_dragHandle);
+  connect(m_settingsButton, &QPushButton::clicked, this,
+          &MainWindow::onSettingsRequested);
+  header->addWidget(m_settingsButton);
+
+  m_minimizeButton = createHeaderButton("minimize", tr("Minimize"), m_dragHandle);
+  connect(m_minimizeButton, &QPushButton::clicked, this,
+          &MainWindow::showMinimized);
+  header->addWidget(m_minimizeButton);
+
+  m_closeButton = createHeaderButton("close", tr("Close"), m_dragHandle);
+  m_closeButton->setObjectName("windowClose");
+  // close() (not hide()) so closeEvent can honor the "Close to tray" setting.
+  connect(m_closeButton, &QPushButton::clicked, this, &MainWindow::close);
+  header->addWidget(m_closeButton);
+
+  layout->addWidget(m_dragHandle);
+
+  // Always takes its space, so the page does not jump when loading ends.
+  m_loadProgress = new QProgressBar(this);
+  m_loadProgress->setFixedHeight(2);
+  m_loadProgress->setTextVisible(false);
+  m_loadProgress->setRange(0, 100);
+  layout->addWidget(m_loadProgress);
+  layout->addSpacing(2);
 
   // Refresh shortcuts (F5 / Ctrl+R)
-  m_refreshAction = new QAction("Refresh", this);
+  m_refreshAction = new QAction(tr("Refresh"), this);
   m_refreshAction->setShortcuts({QKeySequence("F5"), QKeySequence("Ctrl+R")});
   connect(m_refreshAction, &QAction::triggered, this,
           &MainWindow::reloadCurrentResource);
   addAction(m_refreshAction);
-
-  dragHandleLayout->addStretch();
-
-  // Window Controls
-  m_minimizeButton = new QPushButton("_", m_dragHandle);
-  m_minimizeButton->setFixedSize(30, 30);
-  connect(m_minimizeButton, &QPushButton::clicked, this,
-          &MainWindow::showMinimized);
-  dragHandleLayout->addWidget(m_minimizeButton);
-
-  m_closeButton = new QPushButton("✕", m_dragHandle);
-  m_closeButton->setFixedSize(30, 30);
-  // close() (not hide()) so closeEvent can honor the Minimize-to-Tray setting.
-  connect(m_closeButton, &QPushButton::clicked, this, &MainWindow::close);
-  dragHandleLayout->addWidget(m_closeButton);
-
-  layout->addWidget(m_dragHandle);
 }
 
 void MainWindow::setupWindowFlags(bool alwaysOnTop) {
+  m_pinButton->setChecked(alwaysOnTop);
   Qt::WindowFlags flags = Qt::Window | Qt::FramelessWindowHint;
   if (alwaysOnTop) {
     flags |= Qt::WindowStaysOnTopHint;
@@ -207,7 +274,25 @@ void MainWindow::setupWindowFlags(bool alwaysOnTop) {
 
 void MainWindow::setupWebView() {
   m_stackedWidget = new QStackedWidget(this);
-  centralWidget()->layout()->addWidget(m_stackedWidget);
+  static_cast<QVBoxLayout *>(centralWidget()->layout())
+      ->addWidget(m_stackedWidget, 1);
+
+  // Shown while there are no sites
+  auto *emptyPage = new QWidget(m_stackedWidget);
+  auto *emptyLayout = new QVBoxLayout(emptyPage);
+  emptyLayout->setAlignment(Qt::AlignCenter);
+  emptyLayout->setSpacing(12);
+  auto *emptyText = new QLabel(tr("There are no sites to show."), emptyPage);
+  auto *emptyButton = new QPushButton(tr("Open settings"), emptyPage);
+  emptyButton->setProperty("kind", "primary");
+  connect(emptyButton, &QPushButton::clicked, this,
+          &MainWindow::onSettingsRequested);
+  emptyLayout->addWidget(emptyText, 0, Qt::AlignCenter);
+  emptyLayout->addWidget(emptyButton, 0, Qt::AlignCenter);
+  m_stackedWidget->addWidget(emptyPage);
+
+  m_pageCorners = new PageCorners(m_stackedWidget);
+  m_stackedWidget->installEventFilter(this);
 
   // m_webView tracks the currently active view
   m_webView = nullptr;
@@ -239,7 +324,10 @@ void MainWindow::refreshResources() {
       ResourceManager::instance()->getAllResources();
   for (const WebResource &resource : resources) {
     if (resource.isEnabled) {
-      m_tabBar->addTab(resource.name);
+      const int tab =
+          m_tabBar->addTab(Theme::siteIcon(resource), resource.name);
+      m_tabBar->setTabData(tab, resource.name);
+      m_tabBar->setTabToolTip(tab, resource.name);
       m_tabResourceIds.append(resource.id);
     }
   }
@@ -257,10 +345,45 @@ void MainWindow::refreshResources() {
     switchToResource(0);
   } else {
     qWarning() << "No enabled resources available";
+    m_currentResourceId.clear();
+    m_webView = nullptr;
+    m_loadProgress->setValue(0);
+    m_stackedWidget->setCurrentIndex(0); // The "no sites" page
+  }
+  fitTabs();
+}
+
+void MainWindow::fitTabs() {
+  // Every tab shows its name if they all fit, otherwise only the current one.
+  const auto setNames = [this](bool all) {
+    for (int i = 0; i < m_tabBar->count(); ++i) {
+      const bool named = all || i == m_tabBar->currentIndex();
+      m_tabBar->setTabText(i, named ? m_tabBar->tabData(i).toString()
+                                    : QString());
+    }
+  };
+  const int buttons = 4 * (m_pinButton->width() + 2);
+  const int available = width() - 2 * RESIZE_MARGIN - buttons - DRAG_SPACE;
+  setNames(true);
+  if (m_tabBar->sizeHint().width() > available)
+    setNames(false);
+}
+
+void MainWindow::updateProgress() {
+  m_loadProgress->setValue(
+      m_webView && m_webView->isLoading() ? qMax(5, m_webView->progress()) : 0);
+}
+
+void MainWindow::onIconChanged(const QString &resourceId, const QIcon &icon) {
+  if (Theme::saveSiteIcon(resourceId, icon)) {
+    const int index = m_tabResourceIds.indexOf(resourceId);
+    if (index >= 0)
+      m_tabBar->setTabIcon(index, icon);
   }
 }
 
 void MainWindow::onTabChanged(int index) {
+  fitTabs();
   if (index >= 0 && index < m_tabResourceIds.size()) {
     QString resourceId = m_tabResourceIds[index];
     if (resourceId != m_currentResourceId) {
@@ -300,6 +423,8 @@ void MainWindow::loadCurrentResource() {
     WebViewContainer *view = m_resourceViews[m_currentResourceId];
     m_stackedWidget->setCurrentWidget(view);
     m_webView = view;
+    m_pageCorners->raise();
+    updateProgress();
 
     // Ensure event filter is installed on focusProxy (may not exist at
     // creation time)
@@ -328,6 +453,13 @@ void MainWindow::loadCurrentResource() {
 
   connect(view, &WebViewContainer::zoomChanged, this,
           &MainWindow::onZoomChanged);
+  connect(view, &WebViewContainer::siteIconChanged, this,
+          &MainWindow::onIconChanged);
+  connect(view, &QWebEngineView::loadStarted, this, &MainWindow::updateProgress);
+  connect(view, &QWebEngineView::loadProgress, this,
+          &MainWindow::updateProgress);
+  connect(view, &QWebEngineView::loadFinished, this,
+          &MainWindow::updateProgress);
 
   view->loadResource(resource);
 
@@ -335,9 +467,12 @@ void MainWindow::loadCurrentResource() {
   m_stackedWidget->setCurrentWidget(view);
   m_resourceViews.insert(m_currentResourceId, view);
   m_webView = view;
+  m_pageCorners->raise();
+  updateProgress();
 }
 
 void MainWindow::onResourceRemoved(const QString &resourceId) {
+  Theme::removeSiteIcon(resourceId);
   WebViewContainer *view = m_resourceViews.take(resourceId);
   if (!view)
     return;
@@ -521,23 +656,10 @@ void MainWindow::toggleAlwaysOnTop() {
   if (wasVisible) {
     show();
   }
+  m_pinButton->setChecked(flags & Qt::WindowStaysOnTopHint);
   AppConfig::instance()->setAlwaysOnTop(flags & Qt::WindowStaysOnTopHint);
   m_saveTimer->start();
   setOpacity(AppConfig::instance()->getWindowOpacity());
-}
-
-void MainWindow::applyHeaderStyle() {
-  // Colors come from the palette, which follows the color scheme.
-  m_dragHandle->setStyleSheet(
-      "QPushButton { background: transparent; border: none; font-size: 14px; }"
-      "QPushButton:hover { background: palette(midlight); }"
-      "QTabBar::tab { background: transparent; padding: 5px 10px; "
-      "border: none; min-width: 80px; max-width: 150px; }"
-      "QTabBar::tab:hover { background: palette(midlight); }"
-      "QTabBar::tab:selected { background: palette(button); "
-      "border-bottom: 2px solid #0078d7; }");
-  m_closeButton->setStyleSheet(
-      "QPushButton:hover { background: #e81123; color: white; }");
 }
 
 void MainWindow::onSettingsRequested() {
@@ -611,6 +733,10 @@ void MainWindow::setOpacity(int value) {
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  if (watched == m_stackedWidget && event->type() == QEvent::Resize) {
+    m_pageCorners->resize(m_stackedWidget->size());
+  }
+
   QWidget *widget = qobject_cast<QWidget *>(watched);
   const bool ownWidget = widget && widget->window() == this;
 
@@ -755,9 +881,26 @@ void MainWindow::changeEvent(QEvent *event) {
   }
 }
 
+void MainWindow::paintEvent(QPaintEvent *) {
+  const Theme::Colors &c = Theme::colors();
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(c.border);
+  painter.setBrush(c.frame);
+  painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                          WINDOW_RADIUS, WINDOW_RADIUS);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+  QMainWindow::resizeEvent(event);
+  fitTabs();
+}
+
 void MainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
   setOpacity(AppConfig::instance()->getWindowOpacity());
+  if (m_webView)
+    m_webView->setFocus(); // Not the first tab
 }
 
 void MainWindow::hideEvent(QHideEvent *event) {
@@ -825,9 +968,9 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message,
     }
 
     // Title bar (HTCAPTION)
-    if (localPos.y() <= 30) {
+    if (localPos.y() <= HEADER_HEIGHT) {
       QWidget *child = childAt(localPos);
-      if (qobject_cast<QPushButton *>(child) ||
+      if (qobject_cast<QAbstractButton *>(child) ||
           qobject_cast<QTabBar *>(child)) {
         return false;
       }

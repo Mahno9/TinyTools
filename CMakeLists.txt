@@ -8,6 +8,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Core
     Gui
     Widgets
+    Svg
     WebEngineCore
     WebEngineWidgets
 )
@@ -31,6 +32,8 @@ set(SOURCES
     src/core/HotkeyManager.cpp
     src/ui/MainWindow.cpp
     src/ui/SettingsDialog.cpp
+    src/ui/ScriptEditor.cpp
+    src/ui/Theme.cpp
     src/ui/WebViewContainer.cpp
     src/ui/HotkeyEdit.cpp
     src/tray/TrayIcon.cpp
@@ -47,6 +50,8 @@ set(HEADERS
     src/core/HotkeyManager.h
     src/ui/MainWindow.h
     src/ui/SettingsDialog.h
+    src/ui/ScriptEditor.h
+    src/ui/Theme.h
     src/ui/WebViewContainer.h
     src/ui/HotkeyEdit.h
     src/tray/TrayIcon.h
@@ -61,6 +66,7 @@ target_link_libraries(TinyTools PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::Svg
     Qt6::WebEngineCore
     Qt6::WebEngineWidgets
 )

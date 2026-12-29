@@ -20,12 +20,14 @@ public:
   void insertAltText(const QString &text);
   void reloadPage();
   bool isLoading() const;
+  int progress() const { return m_progress; }
 
   QString getResourceId() const { return m_resourceId; }
   QUrl resourceUrl() const { return m_resourceUrl; }
 
 signals:
   void pageLoaded(bool success);
+  void siteIconChanged(const QString &resourceId, const QIcon &icon);
   void zoomChanged(const QString &resourceId, double zoomFactor);
 
 protected:
@@ -51,6 +53,7 @@ private:
   std::optional<QPair<bool, QString>> m_pendingOpen;
   bool m_hasLoadedOk = false;
   int m_crashCount = 0;
+  int m_progress = 0;
 
   QString m_resourceId;
   QUrl m_resourceUrl;

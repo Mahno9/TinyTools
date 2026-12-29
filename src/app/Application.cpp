@@ -6,6 +6,7 @@
 #include "../models/WebResource.h"
 #include "../tray/TrayIcon.h"
 #include "../ui/MainWindow.h"
+#include "../ui/Theme.h"
 #include <QApplication>
 #include <QDebug>
 #include <QStyleHints>
@@ -31,6 +32,7 @@ void Application::initialize() {
   // Before any view exists: pages pick the scheme up when they are created.
   QGuiApplication::styleHints()->setColorScheme(
       AppConfig::instance()->getTheme());
+  Theme::install();
 
   setupComponents();
   connectSignals();

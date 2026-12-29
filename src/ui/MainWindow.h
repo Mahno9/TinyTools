@@ -9,6 +9,7 @@ class ClipboardManager;
 class QPushButton;
 class QCloseEvent;
 class QTabBar;
+class QProgressBar;
 class QStackedWidget;
 class QEvent;
 
@@ -36,6 +37,8 @@ protected:
   void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
   void changeEvent(QEvent *event) override;
+  void paintEvent(QPaintEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
   void showEvent(QShowEvent *event) override;
   void hideEvent(QHideEvent *event) override;
 #ifdef Q_OS_WIN
@@ -46,6 +49,8 @@ protected:
 private slots:
   void setOpacity(int value);
   void onTabChanged(int index);
+  void updateProgress();
+  void onIconChanged(const QString &resourceId, const QIcon &icon);
   void onZoomChanged(const QString &resourceId, double zoomFactor);
   void onTabContextMenuRequested(const QPoint &pos);
   void onResourceRemoved(const QString &resourceId);
@@ -59,7 +64,7 @@ private:
   void loadCurrentResource();
   void saveState();
   void fitToScreen();
-  void applyHeaderStyle();
+  void fitTabs();
 
   // Frameless window move/resize support (non-Windows platforms).
   Qt::Edges edgesAt(const QPoint &pos) const;
@@ -73,10 +78,13 @@ private:
   QMap<QString, WebViewContainer *> m_resourceViews;
   WebViewContainer *m_webView = nullptr;
 
+  QPushButton *m_pinButton = nullptr;
   QPushButton *m_settingsButton = nullptr;
   QPushButton *m_closeButton = nullptr;
   QPushButton *m_minimizeButton = nullptr;
   QTabBar *m_tabBar = nullptr;
+  QProgressBar *m_loadProgress = nullptr;
+  QWidget *m_pageCorners = nullptr;
 
   QList<QString> m_tabResourceIds;
   QString m_currentResourceId;
@@ -87,5 +95,5 @@ private:
   // True while a resize cursor is installed as an application override.
   bool m_edgeCursorActive = false;
 
-  static constexpr int RESIZE_MARGIN = 10;
+  static constexpr int RESIZE_MARGIN = 6;
 };
