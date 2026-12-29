@@ -774,6 +774,18 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
   }
 #endif
 
+  // The selected tab has nothing to do on a click, so it drags the window.
+  // Not HTCAPTION in nativeEvent: that would take away its context menu.
+  if (watched == m_tabBar && event->type() == QEvent::MouseButtonPress) {
+    auto *mouseEvent = static_cast<QMouseEvent *>(event);
+    if (mouseEvent->button() == Qt::LeftButton && windowHandle() &&
+        m_tabBar->tabAt(mouseEvent->position().toPoint()) ==
+            m_tabBar->currentIndex() &&
+        windowHandle()->startSystemMove()) {
+      return true;
+    }
+  }
+
   // Intercept key events from WebView to handle Alt+Number tab switching
   if (event->type() == QEvent::KeyPress && ownWidget) {
     QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
