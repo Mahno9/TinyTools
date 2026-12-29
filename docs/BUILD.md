@@ -149,6 +149,16 @@ Create a ZIP archive of the Release directory:
 Compress-Archive -Path Release\* -DestinationPath TinyTools-Windows-x64.zip
 ```
 
+### Install or update on this computer
+
+After `build.bat`, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+It copies the build to `%LOCALAPPDATA%\Programs\TinyTools`, adds a Start menu shortcut and restarts the app.
+
 ### Step 4: Create Installer (Optional)
 
 #### Using Inno Setup:

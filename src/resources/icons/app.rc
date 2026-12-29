@@ -1,10 +1,2 @@
-// Microsoft Visual C++ generated resource script.
-//
-#include "windows.h"
-
-/////////////////////////////////////////////////////////////////////////////
-//
-// Icon
-//
-
-//IDI_ICON1   ICON    "app.ico"  // Icon file not available
+// Icon of TinyTools.exe, made from icon.png
+IDI_ICON1 ICON "app.ico"
