@@ -8,6 +8,9 @@
 #ifdef Q_OS_WIN
 #include <QWinEventNotifier>
 #include <windows.h>
+#else
+#include <QDir>
+#include <QLockFile>
 #endif
 
 int main(int argc, char *argv[]) {
@@ -37,6 +40,20 @@ int main(int argc, char *argv[]) {
 
   const QString dataDir =
       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
+#ifndef Q_OS_WIN
+  // Single instance, see above. 0 = never stale by age; a lock left by a
+  // crashed process is still detected by its PID.
+  QDir().mkpath(dataDir);
+  QLockFile instanceLock(dataDir + "/instance.lock");
+  instanceLock.setStaleLockTime(0);
+  if (!instanceLock.tryLock() &&
+      instanceLock.error() == QLockFile::LockFailedError) {
+    qWarning() << "TinyTools is already running";
+    return 0;
+  }
+#endif
+
   Logging::init(dataDir + "/tinytools.log");
 
   qInfo() << "=== TinyTools" << Constants::APP_VERSION << "startup ===";
