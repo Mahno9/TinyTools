@@ -4,7 +4,7 @@ namespace Constants {
 
 // Application Info
 constexpr const char *APP_NAME = "TinyTools";
-constexpr const char *APP_VERSION = "1.1.0";
+constexpr const char *APP_VERSION = "1.1.1";
 
 // Maximum number of resources (tabs); enforced by the settings UI and import.
 constexpr int MAX_RESOURCES = 10;
