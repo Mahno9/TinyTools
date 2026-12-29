@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QLineEdit>
+#include "../../src/core/HotkeyManager.h"
 #include "../../src/ui/HotkeyEdit.h"
 
 class TestHotkeyEdit : public QObject {
@@ -15,6 +16,7 @@ private slots:
     void testEmptyAndInvalidInput();
     void testRecordSuperComboIgnoresSuperKeyPress();
     void testRecordRussianLayoutNormalizesToLatin();
+    void testClosingWhileRecordingRestoresHotkeys();
 };
 
 void TestHotkeyEdit::testSetHotkeyFormatsString() {
@@ -144,6 +146,16 @@ void TestHotkeyEdit::testRecordRussianLayoutNormalizesToLatin() {
     QCOMPARE(edit.key(), static_cast<int>(Qt::Key_E));
     QCOMPARE(edit.modifiers(), Qt::ShiftModifier | Qt::MetaModifier);
     QCOMPARE(edit.hotkeyString(), QString("Shift+Win+E"));
+}
+
+void TestHotkeyEdit::testClosingWhileRecordingRestoresHotkeys() {
+    HotkeyManager manager;
+    {
+        HotkeyEdit edit;
+        edit.startRecording();
+        QVERIFY(!manager.isEnabled());
+    }
+    QVERIFY(manager.isEnabled());
 }
 
 QTEST_MAIN(TestHotkeyEdit)

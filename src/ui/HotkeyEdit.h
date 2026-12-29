@@ -19,6 +19,7 @@ class HotkeyEdit : public QWidget {
 
 public:
   explicit HotkeyEdit(QWidget *parent = nullptr);
+  ~HotkeyEdit() override;
 
   // Get/set hotkey as key code and modifiers
   int key() const { return m_key; }

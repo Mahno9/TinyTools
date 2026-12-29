@@ -185,6 +185,11 @@ HotkeyEdit::HotkeyEdit(QWidget *parent) : QWidget(parent) {
   m_lineEdit->installEventFilter(this);
 }
 
+HotkeyEdit::~HotkeyEdit() {
+  // The dialog can close mid-recording; global hotkeys must come back.
+  stopRecording();
+}
+
 void HotkeyEdit::setHotkey(int key, Qt::KeyboardModifiers modifiers) {
   m_key = key;
   m_modifiers = modifiers;
