@@ -120,7 +120,7 @@ void Application::notifyHotkeyFailures(const QStringList &failed) {
 }
 
 void Application::onHotkeyPressed(int type) {
-  if (!m_mainWindow) {
+  if (!m_mainWindow || QApplication::activeModalWidget()) {
     return;
   }
 

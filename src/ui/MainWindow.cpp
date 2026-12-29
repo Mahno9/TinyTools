@@ -6,13 +6,16 @@
 #include "SettingsDialog.h"
 #include "WebViewContainer.h"
 #include <QAction>
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QCursor>
 #include <QDebug>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScreen>
 #include <QStackedWidget>
@@ -20,10 +23,36 @@
 #include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <windowsx.h>
+#elif defined(__linux__)
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+static constexpr int kX11PropertyNotify = PropertyNotify;
+#undef Bool
+#undef Status
+#undef None
+#undef KeyPress
+#undef KeyRelease
+#undef FocusIn
+#undef FocusOut
+#undef FontChange
+#undef CursorShape
+#undef Expose
+#undef PropertyNotify
+
+namespace {
+Display *sharedX11Display() {
+  if (!QGuiApplication::platformName().contains(QLatin1String("xcb"))) {
+    return nullptr;
+  }
+  static Display *s_display = XOpenDisplay(nullptr);
+  return s_display;
+}
+} // namespace
 #endif
 
 MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
@@ -34,10 +63,15 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
   setupWindowFlags(config->getAlwaysOnTop());
   setupWebView();
 
+  // Frameless windows have no title bar to drag or native borders to resize,
+  // so the window itself must handle both (see eventFilter).
+  qApp->installEventFilter(this);
+  setMinimumSize(400, 300);
+
   resize(config->getWindowWidth(), config->getWindowHeight());
   move(config->getWindowX(), config->getWindowY());
   fitToScreen();
-  setWindowOpacity(config->getWindowOpacity() / 100.0);
+  setWindowOpacity(config->getWindowOpacity() / 100.0); // showEvent does the rest
   applyHeaderStyle();
 
   // Open pages keep their old color scheme until they are reloaded.
@@ -65,7 +99,10 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
   refreshResources(); // Also opens the startup resource
 }
 
-MainWindow::~MainWindow() { saveState(); }
+MainWindow::~MainWindow() {
+  updateEdgeCursor(Qt::Edges());
+  saveState();
+}
 
 void MainWindow::saveState() {
   if (!isMinimized() && !isMaximized()) {
@@ -104,6 +141,8 @@ void MainWindow::setupUI() {
   m_dragHandle->setFixedHeight(30);
   // The window background is translucent, so the header paints its own.
   m_dragHandle->setAutoFillBackground(true);
+  // Needed for edge-resize cursor feedback without a button held down.
+  m_dragHandle->setMouseTracking(true);
 
   QHBoxLayout *dragHandleLayout = new QHBoxLayout(m_dragHandle);
   dragHandleLayout->setContentsMargins(0, 0, 5, 0);
@@ -119,6 +158,7 @@ void MainWindow::setupUI() {
   // Tab Bar for Resources
   m_tabBar = new QTabBar(m_dragHandle);
   m_tabBar->setDrawBase(false);
+  m_tabBar->setMouseTracking(true);
   connect(m_tabBar, &QTabBar::currentChanged, this, &MainWindow::onTabChanged);
 
   // Enable context menu for tabs
@@ -159,8 +199,10 @@ void MainWindow::setupWindowFlags(bool alwaysOnTop) {
     flags |= Qt::WindowStaysOnTopHint;
   }
   setWindowFlags(flags);
+#ifdef Q_OS_WIN
   setAttribute(Qt::WA_TranslucentBackground);
   setAttribute(Qt::WA_NoSystemBackground);
+#endif
 }
 
 void MainWindow::setupWebView() {
@@ -379,6 +421,58 @@ void MainWindow::showAndActivate() {
       SetForegroundWindow(hwnd);
     }
   }
+#elif defined(__linux__)
+  if (Display *dpy = sharedX11Display()) {
+    const Window w = static_cast<Window>(winId());
+    if (w) {
+      // Obtain a current X11 server timestamp via a dummy property change so
+      // Mutter/GNOME Shell activates the window immediately instead of showing
+      // a "TinyTools is ready" focus-stealing notification.
+      const Atom tsAtom = XInternAtom(dpy, "_TINYTOOLS_TIMESTAMP_PING", False);
+      const Atom userTimeAtom = XInternAtom(dpy, "_NET_WM_USER_TIME", False);
+      const Atom activeWinAtom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+
+      XSelectInput(dpy, w, PropertyChangeMask);
+      unsigned char dummy = 0;
+      XChangeProperty(dpy, w, tsAtom, XA_CARDINAL, 8, PropModeReplace, &dummy, 1);
+      XFlush(dpy);
+
+      Time serverTime = CurrentTime;
+      XEvent propEv;
+      if (XCheckTypedWindowEvent(dpy, w, kX11PropertyNotify, &propEv)) {
+        serverTime = propEv.xproperty.time;
+      } else {
+        XSync(dpy, False);
+        if (XCheckTypedWindowEvent(dpy, w, kX11PropertyNotify, &propEv)) {
+          serverTime = propEv.xproperty.time;
+        }
+      }
+      XSelectInput(dpy, w, NoEventMask);
+
+      if (serverTime != CurrentTime) {
+        const unsigned long ts = static_cast<unsigned long>(serverTime);
+        XChangeProperty(dpy, w, userTimeAtom, XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(&ts), 1);
+      }
+
+      XEvent xev = {};
+      xev.xclient.type = ClientMessage;
+      xev.xclient.serial = 0;
+      xev.xclient.send_event = True;
+      xev.xclient.display = dpy;
+      xev.xclient.window = w;
+      xev.xclient.message_type = activeWinAtom;
+      xev.xclient.format = 32;
+      xev.xclient.data.l[0] = 2; // 2 = pager / direct user action
+      xev.xclient.data.l[1] = static_cast<long>(serverTime);
+      xev.xclient.data.l[2] = 0;
+
+      XSendEvent(dpy, DefaultRootWindow(dpy), False,
+                 SubstructureRedirectMask | SubstructureNotifyMask, &xev);
+      XMapRaised(dpy, w);
+      XFlush(dpy);
+    }
+  }
 #endif
 
   raise();
@@ -420,14 +514,16 @@ void MainWindow::toggleAlwaysOnTop() {
   } else {
     flags |= Qt::WindowStaysOnTopHint;
   }
-  // setWindowFlags() hides the window; only re-show if it was visible so
-  // toggling from the tray does not pop up a hidden window.
+  // setWindowFlags() hides the window and recreates the native handle; only
+  // re-show if it was visible so toggling from the tray does not pop up a
+  // hidden window, and re-apply opacity to the new native handle.
   setWindowFlags(flags);
   if (wasVisible) {
     show();
   }
   AppConfig::instance()->setAlwaysOnTop(flags & Qt::WindowStaysOnTopHint);
   m_saveTimer->start();
+  setOpacity(AppConfig::instance()->getWindowOpacity());
 }
 
 void MainWindow::applyHeaderStyle() {
@@ -475,12 +571,15 @@ void MainWindow::applySettings() {
     toggleAlwaysOnTop();
   }
 
-  // Last: changing the window flags recreates the native window.
   setOpacity(config->getWindowOpacity());
 }
 
 void MainWindow::setOpacity(int value) {
-  setWindowOpacity(value / 100.0);
+  const qreal opacity = qBound(0.2, value / 100.0, 1.0);
+  setWindowOpacity(opacity);
+  if (QWindow *win = windowHandle()) {
+    win->setOpacity(opacity);
+  }
 
 #ifdef Q_OS_WIN
   // Direct Windows API: SetLayeredWindowAttributes bypasses Qt caching and
@@ -494,12 +593,63 @@ void MainWindow::setOpacity(int value) {
     BYTE alpha = static_cast<BYTE>((value * 255) / 100);
     SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
   }
+#elif defined(__linux__)
+  if (testAttribute(Qt::WA_WState_Created)) {
+    if (Display *dpy = sharedX11Display()) {
+      const Window w = static_cast<Window>(winId());
+      if (w) {
+        const Atom atom = XInternAtom(dpy, "_NET_WM_WINDOW_OPACITY", False);
+        const unsigned long alpha = static_cast<unsigned long>(
+            opacity * static_cast<double>(0xFFFFFFFFUL));
+        XChangeProperty(dpy, w, atom, XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(&alpha), 1);
+        XFlush(dpy);
+      }
+    }
+  }
 #endif
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  QWidget *widget = qobject_cast<QWidget *>(watched);
+  const bool ownWidget = widget && widget->window() == this;
+
+#ifndef Q_OS_WIN
+  // Frameless window: the OS provides neither a drag handle nor resize
+  // borders, so implement them with the compositor's system move/resize
+  // (works on Wayland and X11, including HiDPI and multi-monitor).
+  if (ownWidget && event->type() == QEvent::MouseMove) {
+    auto *mouseEvent = static_cast<QMouseEvent *>(event);
+    updateEdgeCursor(
+        edgesAt(mapFromGlobal(mouseEvent->globalPosition().toPoint())));
+  } else if (ownWidget && event->type() == QEvent::MouseButtonPress) {
+    auto *mouseEvent = static_cast<QMouseEvent *>(event);
+    if (mouseEvent->button() == Qt::LeftButton) {
+      const QPoint pos =
+          mapFromGlobal(mouseEvent->globalPosition().toPoint());
+      const Qt::Edges edges = edgesAt(pos);
+      if (edges) {
+        updateEdgeCursor(edges);
+        if (QWindow *handle = windowHandle()) {
+          handle->startSystemResize(edges);
+          return true;
+        }
+      } else if (isDragArea(widget)) {
+        if (QWindow *handle = windowHandle()) {
+          handle->startSystemMove();
+          return true;
+        }
+      }
+    }
+  } else if (widget == this &&
+             (event->type() == QEvent::Leave ||
+              event->type() == QEvent::Hide)) {
+    updateEdgeCursor(Qt::Edges());
+  }
+#endif
+
   // Intercept key events from WebView to handle Alt+Number tab switching
-  if (event->type() == QEvent::KeyPress) {
+  if (event->type() == QEvent::KeyPress && ownWidget) {
     QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
     if (keyEvent->modifiers() & Qt::AltModifier) {
       int key = keyEvent->key();
@@ -510,6 +660,66 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     }
   }
   return QMainWindow::eventFilter(watched, event);
+}
+
+Qt::Edges MainWindow::edgesAt(const QPoint &pos) const {
+  Qt::Edges edges;
+  if (pos.x() <= RESIZE_MARGIN)
+    edges |= Qt::LeftEdge;
+  if (pos.x() >= width() - RESIZE_MARGIN)
+    edges |= Qt::RightEdge;
+  if (pos.y() <= RESIZE_MARGIN)
+    edges |= Qt::TopEdge;
+  if (pos.y() >= height() - RESIZE_MARGIN)
+    edges |= Qt::BottomEdge;
+  return edges;
+}
+
+bool MainWindow::isDragArea(QWidget *widget) const {
+  if (!m_dragHandle || !widget)
+    return false;
+  if (widget != m_dragHandle && !m_dragHandle->isAncestorOf(widget))
+    return false;
+  // Interactive controls in the title bar must keep their normal behavior.
+  for (QWidget *w = widget; w && w != m_dragHandle->parentWidget();
+       w = w->parentWidget()) {
+    if (qobject_cast<QAbstractButton *>(w) || qobject_cast<QTabBar *>(w))
+      return false;
+  }
+  return true;
+}
+
+void MainWindow::updateEdgeCursor(Qt::Edges edges) {
+  if (!edges) {
+    if (m_edgeCursorActive) {
+      QGuiApplication::restoreOverrideCursor();
+      m_edgeCursorActive = false;
+    }
+    return;
+  }
+
+  const bool left = edges & Qt::LeftEdge;
+  const bool right = edges & Qt::RightEdge;
+  const bool top = edges & Qt::TopEdge;
+  const bool bottom = edges & Qt::BottomEdge;
+
+  Qt::CursorShape shape = Qt::ArrowCursor;
+  if ((top && left) || (bottom && right))
+    shape = Qt::SizeFDiagCursor;
+  else if ((top && right) || (bottom && left))
+    shape = Qt::SizeBDiagCursor;
+  else if (left || right)
+    shape = Qt::SizeHorCursor;
+  else if (top || bottom)
+    shape = Qt::SizeVerCursor;
+
+  if (!m_edgeCursorActive) {
+    QGuiApplication::setOverrideCursor(QCursor(shape));
+    m_edgeCursorActive = true;
+  } else if (QGuiApplication::overrideCursor() &&
+             QGuiApplication::overrideCursor()->shape() != shape) {
+    QGuiApplication::changeOverrideCursor(QCursor(shape));
+  }
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
@@ -545,8 +755,14 @@ void MainWindow::changeEvent(QEvent *event) {
   }
 }
 
+void MainWindow::showEvent(QShowEvent *event) {
+  QMainWindow::showEvent(event);
+  setOpacity(AppConfig::instance()->getWindowOpacity());
+}
+
 void MainWindow::hideEvent(QHideEvent *event) {
   saveState();
+  updateEdgeCursor(Qt::Edges());
   QMainWindow::hideEvent(event);
 }
 

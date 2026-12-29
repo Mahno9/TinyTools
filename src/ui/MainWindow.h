@@ -36,6 +36,7 @@ protected:
   void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
   void changeEvent(QEvent *event) override;
+  void showEvent(QShowEvent *event) override;
   void hideEvent(QHideEvent *event) override;
 #ifdef Q_OS_WIN
   bool nativeEvent(const QByteArray &eventType, void *message,
@@ -60,6 +61,11 @@ private:
   void fitToScreen();
   void applyHeaderStyle();
 
+  // Frameless window move/resize support (non-Windows platforms).
+  Qt::Edges edgesAt(const QPoint &pos) const;
+  bool isDragArea(QWidget *widget) const;
+  void updateEdgeCursor(Qt::Edges edges);
+
   QPointer<ClipboardManager> m_clipboardManager;
 
   QWidget *m_dragHandle = nullptr;
@@ -77,6 +83,9 @@ private:
 
   QAction *m_refreshAction = nullptr;
   QTimer *m_saveTimer = nullptr;
+
+  // True while a resize cursor is installed as an application override.
+  bool m_edgeCursorActive = false;
 
   static constexpr int RESIZE_MARGIN = 10;
 };
