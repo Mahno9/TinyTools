@@ -5,11 +5,11 @@ Follows `docs/IMPROVEMENT_PLAN.md` (2026-07-07), which is marked as implemented.
 
 ## Decision
 
-Keep the C++/Qt Widgets app. Fix the bugs first, then prototype replacing Qt WebEngine with
-WebView2. Do not rewrite the app in another framework.
+Keep the C++/Qt Widgets app and Qt WebEngine. Do not rewrite the app in another framework.
 
-Steps 1 and 2 are worth doing whichever engine is chosen. Step 3 decides the engine.
-Step 4 waits for that decision.
+Decided 2026-12-29: the app supports Windows and Linux, and WebView2 runs only on Windows, so Step 3
+is dropped. Security fixes for the bundled Chromium therefore depend on updating Qt regularly
+(`build.bat`, `.github/workflows/build.yml` and `Dockerfile` pin the version). Step 4 can start.
 
 ## Step 1: Bugs and core behaviour
 
@@ -92,7 +92,7 @@ Step 4 waits for that decision.
     777 MB, frozen 776 MB, hidden CPU about 0% either way. Discarding instead: 710 to 626 MB. Not
     enabled, because it reloads the page and loses unsaved input.
 
-## Step 3: WebView2 prototype
+## Step 3: WebView2 prototype (dropped, kept for reference)
 
 Build a small Qt Widgets window hosting WebView2, separate from the main app.
 
@@ -105,14 +105,14 @@ Build a small Qt Widgets window hosting WebView2, separate from the main app.
 
 ### What to check
 
-- [ ] Window opacity from 20% to 100%, and the frameless window with resizing.
-- [ ] Logins on the sites actually used, including Google sign-in. Google restricts embedded browsers.
-- [ ] Open and init scripts, and passing the clipboard text to them.
-- [ ] Alt+1..9, F5 and Ctrl+wheel zoom. The current Qt event filters will not see WebView2 input.
-- [ ] Light and dark theme, including changing it on an open page.
-- [ ] Focus after a global hotkey, and correct scaling on different monitors.
-- [ ] Memory with the same tabs, both visible and hidden (`TrySuspend`).
-- [ ] Behaviour when the WebView2 Runtime is missing.
+- Window opacity from 20% to 100%, and the frameless window with resizing.
+- Logins on the sites actually used, including Google sign-in. Google restricts embedded browsers.
+- Open and init scripts, and passing the clipboard text to them.
+- Alt+1..9, F5 and Ctrl+wheel zoom. The current Qt event filters will not see WebView2 input.
+- Light and dark theme, including changing it on an open page.
+- Focus after a global hotkey, and correct scaling on different monitors.
+- Memory with the same tabs, both visible and hidden (`TrySuspend`).
+- Behaviour when the WebView2 Runtime is missing.
 
 ### Decision rule
 
