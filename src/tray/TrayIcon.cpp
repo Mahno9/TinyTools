@@ -11,7 +11,7 @@ TrayIcon::TrayIcon(MainWindow* mainWindow, QObject* parent)
     , m_trayIcon(new QSystemTrayIcon(this))
     , m_mainWindow(mainWindow)
 {
-    m_trayIcon->setIcon(QIcon(":/icons/icon.png"));
+    m_trayIcon->setIcon(QIcon(":/icons/app.ico"));
     m_trayIcon->setToolTip("TinyTools");
 
     createContextMenu();

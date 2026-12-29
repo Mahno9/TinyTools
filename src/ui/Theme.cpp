@@ -215,7 +215,7 @@ void install() {
     QFont font = QApplication::font();
     font.setPointSizeF(10);
     QApplication::setFont(font);
-    QApplication::setWindowIcon(QIcon(":/icons/icon.png"));
+    QApplication::setWindowIcon(QIcon(":/icons/app.ico"));
 
     const auto apply = []() { qApp->setStyleSheet(styleSheet()); };
     apply();

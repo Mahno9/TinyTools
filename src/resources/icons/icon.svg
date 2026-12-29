@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="20" fill="#6fcf43"/>
+  <!-- A folding multi-tool that looks like a running rabbit; drawn facing left, then mirrored.
+       The shapes in the tile color cut the gaps between the parts. -->
+  <g transform="translate(101.5 0) scale(-1 1)">
+    <path fill="#1f5a0c" d="M28.6 73.5L73.4 49.8A7.0 7.0 0 0 0 65.8 38.0L25.4 68.5Z"/>
+    <path fill="#161918" d="M29.6 72.5L56.6 33.8A7.0 7.0 0 0 0 44.4 26.8L24.4 69.5Z" stroke="#6fcf43" stroke-width="5.4" stroke-linejoin="round"/>
+    <path fill="#161918" d="M29.6 72.5L56.6 33.8A7.0 7.0 0 0 0 44.4 26.8L24.4 69.5Z"/>
+    <path fill="none" stroke="#6fcf43" stroke-width="23.4" stroke-linecap="round" d="M27 71L71 71"/>
+    <path fill="none" stroke="#161918" stroke-width="18" stroke-linecap="round" d="M27 71L71 71"/>
+    <circle cx="27" cy="71" r="3.6" fill="#f6f8f7"/>
+    <circle cx="81.5" cy="63" r="6" fill="#f6f8f7"/>
+  </g>
+</svg>
