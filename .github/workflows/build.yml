@@ -61,8 +61,33 @@ jobs:
           name: TinyTools-Release
           path: build/Release/bin/
 
+  build-linux:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, test and bundle
+        run: scripts/build-linux.sh
+
+      - name: Start the bundle on a clean system
+        run: >
+          podman run --rm --shm-size 1g
+          -v "$PWD/dist":/dist:ro -v "$PWD/scripts":/scripts:ro
+          docker.io/library/ubuntu:26.04 bash /scripts/smoke-test-linux.sh
+
+      - name: Create archive
+        # A tar keeps the executable bits, which upload-artifact drops.
+        run: tar -czf TinyTools-linux-x86_64.tar.gz -C dist TinyTools
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinyTools-Linux
+          path: TinyTools-linux-x86_64.tar.gz
+
   release:
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     # Escalate write permission only for the release job on tag pushes
@@ -77,12 +102,21 @@ jobs:
           name: TinyTools-Release
           path: release-bin/
 
+      - name: Download Linux build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TinyTools-Linux
+
       - name: Create archive
         run: |
           cd release-bin
           zip -r ../TinyTools-${{ github.ref_name }}.zip .
+          cd ..
+          mv TinyTools-linux-x86_64.tar.gz TinyTools-${{ github.ref_name }}-linux-x86_64.tar.gz
 
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: TinyTools-${{ github.ref_name }}.zip
+          files: |
+            TinyTools-${{ github.ref_name }}.zip
+            TinyTools-${{ github.ref_name }}-linux-x86_64.tar.gz

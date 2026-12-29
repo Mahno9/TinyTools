@@ -31,9 +31,16 @@ install -m 0755 "$QT_LIBEXEC/QtWebEngineProcess" "$OUT_DIR/libexec/"
 cp -a "$QT_DATA/resources/." "$OUT_DIR/resources/"
 cp -a "$QT_DATA/translations/qtwebengine_locales" "$OUT_DIR/translations/"
 
+# NSS loads these at run time, so ldd does not list them.
+for module in libsoftokn3 libfreebl3 libfreeblpriv3 libnssckbi; do
+    find /usr/lib/x86_64-linux-gnu \( -name "$module.so" -o -name "$module.chk" \) \
+        -exec cp -L {} "$OUT_DIR/lib/" \;
+done
+
 # Libraries provided by the host: glibc and its NSS modules, the C++ runtime,
 # and the graphics/X11/Wayland stack (GPU drivers must match the host kernel).
-DENY_RE='^(ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libutil|libanl|libBrokenLocale|libthread_db|libnss_(files|dns|compat|hesiod|myhostname|mdns4.*|mdns6.*|systemd)|libstdc\+\+|libgcc_s|libGL|libEGL|libGLX|libGLdispatch|libOpenGL|libgbm|libdrm|libvulkan|libglapi|libX11|libxcb|libXau|libXdmcp|libXext|libXrender|libXi|libXfixes|libXcursor|libXrandr|libXcomposite|libXdamage|libXinerama|libXKB|libxkbfile|libxshmfence|libwayland|libxkbcommon)'
+# The first group matches whole names: a bare "libc" would also drop libcurl.
+DENY_RE='^((ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libutil|libanl|libBrokenLocale|libthread_db|libnss_(files|dns|compat|hesiod|myhostname|mdns4.*|mdns6.*|systemd)|libstdc\+\+|libgcc_s|libxcb)\.so|libGL|libEGL|libOpenGL|libgbm|libdrm|libvulkan|libglapi|libX11|libxcb-(dri|glx|present)|libXau|libXdmcp|libXext|libXrender|libXi|libXfixes|libXcursor|libXrandr|libXcomposite|libXdamage|libXKB|libxkbfile|libxshmfence|libwayland|libxkbcommon)'
 
 copy_deps_of() {
     local file="$1" resolved
