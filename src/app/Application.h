@@ -16,6 +16,7 @@ public:
   ~Application();
 
   void initialize();
+  void showMainWindow();
 
 private slots:
   void onHotkeyPressed(int type);
@@ -32,6 +33,7 @@ private:
   QPointer<TrayIcon> m_trayIcon;
   QPointer<HotkeyManager> m_hotkeyManager;
   QPointer<ClipboardManager> m_clipboardManager;
+  QStringList m_reportedHotkeyFailures;
 
   Q_DISABLE_COPY(Application)
 };

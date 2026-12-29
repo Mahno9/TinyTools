@@ -10,7 +10,6 @@ int HotkeyManager::s_hotkeyIdCounter = 0;
 
 HotkeyManager::HotkeyManager(QObject* parent)
     : QObject(parent)
-    , m_enabled(true)
 {
     m_hotkeys[HotkeyType::MainToggle] = {0, 0, Qt::NoModifier, false};
     m_hotkeys[HotkeyType::AlternativeToggle] = {0, 0, Qt::NoModifier, false};
@@ -71,7 +70,11 @@ bool HotkeyManager::registerHotkey(HotkeyType::Type type, int key, Qt::KeyboardM
     }
 
 #ifdef _WIN32
-    UINT vkCode = static_cast<UINT>(key);
+    const UINT vkCode = static_cast<UINT>(toVirtualKey(key));
+    if (vkCode == 0) {
+        qWarning() << "Key cannot be used as a global hotkey:" << QKeySequence(key | modifiers).toString();
+        return false;
+    }
     UINT modifiersCode = 0;
     if (modifiers & Qt::ControlModifier) modifiersCode |= MOD_CONTROL;
     if (modifiers & Qt::AltModifier)     modifiersCode |= MOD_ALT;
@@ -162,8 +165,51 @@ Qt::KeyboardModifiers HotkeyManager::getHotkeyModifiers(HotkeyType::Type type) c
     return hotkey ? hotkey->modifiers : Qt::NoModifier;
 }
 
-void HotkeyManager::setEnabled(bool enabled) {
-    m_enabled = enabled;
+int HotkeyManager::toVirtualKey(int key) {
+#ifdef _WIN32
+    if ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9)) {
+        return key; // Same values as the Windows codes
+    }
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F24) {
+        return VK_F1 + (key - Qt::Key_F1);
+    }
+    switch (key) {
+        case Qt::Key_Space:        return VK_SPACE;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:        return VK_RETURN;
+        case Qt::Key_Tab:
+        case Qt::Key_Backtab:      return VK_TAB;
+        case Qt::Key_Backspace:    return VK_BACK;
+        case Qt::Key_Escape:       return VK_ESCAPE;
+        case Qt::Key_Insert:       return VK_INSERT;
+        case Qt::Key_Delete:       return VK_DELETE;
+        case Qt::Key_Home:         return VK_HOME;
+        case Qt::Key_End:          return VK_END;
+        case Qt::Key_PageUp:       return VK_PRIOR;
+        case Qt::Key_PageDown:     return VK_NEXT;
+        case Qt::Key_Left:         return VK_LEFT;
+        case Qt::Key_Right:        return VK_RIGHT;
+        case Qt::Key_Up:           return VK_UP;
+        case Qt::Key_Down:         return VK_DOWN;
+        case Qt::Key_Pause:        return VK_PAUSE;
+        case Qt::Key_Print:        return VK_SNAPSHOT;
+        // Punctuation by US key position: the codes are layout-dependent.
+        case Qt::Key_QuoteLeft:    return VK_OEM_3;
+        case Qt::Key_Minus:        return VK_OEM_MINUS;
+        case Qt::Key_Equal:        return VK_OEM_PLUS;
+        case Qt::Key_BracketLeft:  return VK_OEM_4;
+        case Qt::Key_BracketRight: return VK_OEM_6;
+        case Qt::Key_Backslash:    return VK_OEM_5;
+        case Qt::Key_Semicolon:    return VK_OEM_1;
+        case Qt::Key_Apostrophe:   return VK_OEM_7;
+        case Qt::Key_Comma:        return VK_OEM_COMMA;
+        case Qt::Key_Period:       return VK_OEM_PERIOD;
+        case Qt::Key_Slash:        return VK_OEM_2;
+        default:                   return 0;
+    }
+#else
+    return key;
+#endif
 }
 
 bool HotkeyManager::nativeEventFilter(const QByteArray& eventType,
@@ -171,7 +217,7 @@ bool HotkeyManager::nativeEventFilter(const QByteArray& eventType,
                                        qintptr* result) {
     Q_UNUSED(result);
 #ifdef _WIN32
-    if (eventType == "windows_generic_MSG" && m_enabled) {
+    if (eventType == "windows_generic_MSG") {
         MSG* msg = static_cast<MSG*>(message);
 
         if (msg->message == WM_HOTKEY) {

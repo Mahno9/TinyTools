@@ -5,6 +5,11 @@
 #include <QDebug>
 #include <QStandardPaths>
 
+#ifdef Q_OS_WIN
+#include <QWinEventNotifier>
+#include <windows.h>
+#endif
+
 int main(int argc, char *argv[]) {
   // Identity must be set before QStandardPaths is used anywhere, otherwise
   // the settings/log/WebEngine paths silently depend on the exe file name.
@@ -12,6 +17,23 @@ int main(int argc, char *argv[]) {
   // AppDataLocation and orphan existing user settings.
   QCoreApplication::setApplicationName(Constants::APP_NAME);
   QCoreApplication::setApplicationVersion(Constants::APP_VERSION);
+
+#ifdef Q_OS_WIN
+  // Single instance: two copies would share one browser profile and one
+  // settings.json. The named event is both the lock and the "show your
+  // window" signal. Windows frees it with the process, so a crash cannot
+  // leave a stale lock behind.
+  const QString eventName =
+      QString("Local\\%1-single-instance").arg(Constants::APP_NAME);
+  const HANDLE showEvent = CreateEventW(
+      nullptr, FALSE, FALSE,
+      reinterpret_cast<const wchar_t *>(eventName.utf16()));
+  if (showEvent && GetLastError() == ERROR_ALREADY_EXISTS) {
+    AllowSetForegroundWindow(ASFW_ANY);
+    SetEvent(showEvent);
+    return 0;
+  }
+#endif
 
   const QString dataDir =
       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -21,11 +43,23 @@ int main(int argc, char *argv[]) {
 
   try {
     QApplication app(argc, argv);
+    // The default Windows 10 style has no dark mode; Fusion follows the scheme.
+    QApplication::setStyle("Fusion");
     // Tray application: keep running when all windows are closed/hidden.
     app.setQuitOnLastWindowClosed(false);
 
     Application application;
     application.initialize();
+
+#ifdef Q_OS_WIN
+    QWinEventNotifier showNotifier;
+    if (showEvent) {
+      QObject::connect(&showNotifier, &QWinEventNotifier::activated,
+                       &application, &Application::showMainWindow);
+      showNotifier.setHandle(showEvent);
+      showNotifier.setEnabled(true);
+    }
+#endif
 
     const int result = app.exec();
     qInfo() << "Event loop ended with code" << result;

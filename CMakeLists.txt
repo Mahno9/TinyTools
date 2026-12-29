@@ -60,10 +60,6 @@ target_link_libraries(TinyTools PRIVATE
     Qt6::WebEngineWidgets
 )
 
-if(WIN32)
-    target_link_libraries(TinyTools PRIVATE dwmapi)
-endif()
-
 # Windows-specific settings
 if(WIN32)
     set_target_properties(TinyTools PROPERTIES
@@ -104,9 +100,6 @@ function(add_unit_test TEST_NAME)
         Qt6::Widgets
         Qt6::Test
     )
-    if(WIN32)
-        target_link_libraries(${TEST_NAME} PRIVATE dwmapi)
-    endif()
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
     # Offscreen platform: tests must not depend on a visible desktop session.
     set_tests_properties(${TEST_NAME} PROPERTIES

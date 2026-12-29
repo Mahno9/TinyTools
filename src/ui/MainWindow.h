@@ -23,7 +23,6 @@ public:
   void showAndActivate();
   void insertClipboardText(bool useAltScript = false);
   void toggleAlwaysOnTop();
-  void applyWebViewTheme(bool darkTheme);
   void switchToResource(int index);
   void switchToResourceById(const QString &id);
   void reloadCurrentResource();
@@ -57,7 +56,9 @@ private:
   void setupWebView();
   void applySettings();
   void loadCurrentResource();
-  void saveGeometryToConfig();
+  void saveState();
+  void fitToScreen();
+  void applyHeaderStyle();
 
   QPointer<ClipboardManager> m_clipboardManager;
 
@@ -75,7 +76,7 @@ private:
   QString m_currentResourceId;
 
   QAction *m_refreshAction = nullptr;
-  QTimer *m_zoomSaveTimer = nullptr;
+  QTimer *m_saveTimer = nullptr;
 
   static constexpr int RESIZE_MARGIN = 10;
 };

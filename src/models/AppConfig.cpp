@@ -145,7 +145,7 @@ void AppConfig::resetToDefaults() {
   general["showWindowOnStartup"] = true;
   general["autoStartOnLogin"] = false;
   general["minimizeToTray"] = true;
-  general["darkTheme"] = false;
+  general["theme"] = "system";
   m_config["general"] = general;
 }
 
@@ -247,7 +247,7 @@ int AppConfig::getWindowWidth() const {
 
 void AppConfig::setWindowWidth(int value) {
   QJsonObject window = m_config["window"].toObject();
-  window["width"] = qBound(400, value, 1920);
+  window["width"] = qMax(400, value);
   m_config["window"] = window;
 }
 
@@ -257,7 +257,7 @@ int AppConfig::getWindowHeight() const {
 
 void AppConfig::setWindowHeight(int value) {
   QJsonObject window = m_config["window"].toObject();
-  window["height"] = qBound(300, value, 1080);
+  window["height"] = qMax(300, value);
   m_config["window"] = window;
 }
 
@@ -319,27 +319,6 @@ void AppConfig::setAutoStartOnLogin(bool value) {
 #endif
 }
 
-bool AppConfig::isAutoStartEnabledInRegistry() const {
-#ifdef _WIN32
-  HKEY hKey;
-  const wchar_t *regPath = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-  const wchar_t *appName = L"TinyTools";
-
-  if (RegOpenKeyExW(HKEY_CURRENT_USER, regPath, 0, KEY_QUERY_VALUE, &hKey) ==
-      ERROR_SUCCESS) {
-    wchar_t value[MAX_PATH];
-    DWORD size = sizeof(value);
-    DWORD type;
-
-    bool exists = (RegQueryValueExW(hKey, appName, NULL, &type, (BYTE *)value,
-                                    &size) == ERROR_SUCCESS);
-    RegCloseKey(hKey);
-    return exists;
-  }
-#endif
-  return false;
-}
-
 bool AppConfig::getMinimizeToTray() const {
   return m_config["general"].toObject()["minimizeToTray"].toBool(true);
 }
@@ -350,13 +329,27 @@ void AppConfig::setMinimizeToTray(bool value) {
   m_config["general"] = general;
 }
 
-bool AppConfig::getDarkTheme() const {
-  return m_config["general"].toObject()["darkTheme"].toBool(false);
+Qt::ColorScheme AppConfig::getTheme() const {
+  const QJsonObject general = m_config["general"].toObject();
+  if (!general.contains("theme")) {
+    // Older configs have only a light/dark flag.
+    return general["darkTheme"].toBool(false) ? Qt::ColorScheme::Dark
+                                              : Qt::ColorScheme::Light;
+  }
+  const QString theme = general["theme"].toString();
+  if (theme == "dark")
+    return Qt::ColorScheme::Dark;
+  if (theme == "light")
+    return Qt::ColorScheme::Light;
+  return Qt::ColorScheme::Unknown;
 }
 
-void AppConfig::setDarkTheme(bool value) {
+void AppConfig::setTheme(Qt::ColorScheme theme) {
   QJsonObject general = m_config["general"].toObject();
-  general["darkTheme"] = value;
+  general.remove("darkTheme");
+  general["theme"] = theme == Qt::ColorScheme::Dark    ? "dark"
+                     : theme == Qt::ColorScheme::Light ? "light"
+                                                       : "system";
   m_config["general"] = general;
 }
 

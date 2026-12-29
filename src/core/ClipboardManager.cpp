@@ -9,10 +9,7 @@ ClipboardManager::ClipboardManager(QObject *parent)
     : QObject(parent), m_clipboard(QApplication::clipboard()) {
   if (!m_clipboard) {
     qCritical() << "ClipboardManager created without valid clipboard";
-    return;
   }
-  connect(m_clipboard, &QClipboard::dataChanged, this,
-          [this]() { onClipboardChanged(QClipboard::Clipboard); });
 }
 
 QString ClipboardManager::getText() const {
@@ -59,23 +56,4 @@ bool ClipboardManager::isValidText(const QString &text) {
     return false;
   }
   return true;
-}
-
-QString ClipboardManager::trimText(const QString &text, int maxLength) {
-  if (text.length() <= maxLength) {
-    return text;
-  }
-  return text.left(maxLength) + "...";
-}
-
-void ClipboardManager::onClipboardChanged(QClipboard::Mode mode) {
-  if (mode != QClipboard::Clipboard) {
-    return;
-  }
-
-  QString text = getText();
-  if (text != m_lastText && isValidText(text)) {
-    m_lastText = text;
-    emit clipboardChanged(text);
-  }
 }

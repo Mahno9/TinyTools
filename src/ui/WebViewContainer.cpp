@@ -3,20 +3,64 @@
 #include "../models/ResourceManager.h"
 #include <QApplication>
 #include <QChildEvent>
-#include <QContextMenuEvent>
 #include <QDebug>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMessageBox>
+#include <QPointer>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QWebEngineDownloadRequest>
+#include <QWebEngineNewWindowRequest>
 #include <QWebEngineProfile>
-#include <QWebEngineScript>
-#include <QWebEngineScriptCollection>
 #include <QWebEngineSettings>
 #include <QWheelEvent>
 
 namespace {
 constexpr int MAX_CRASH_RELOADS = 3;
+// Long enough for a chat answer to finish streaming in a hidden tab.
+constexpr int FREEZE_DELAY_MS = 5 * 60 * 1000;
+
+bool isWebUrl(const QUrl &url) {
+  return url.scheme() == QLatin1String("http") ||
+         url.scheme() == QLatin1String("https");
+}
+
+void onDownloadRequested(QWebEngineDownloadRequest *request) {
+  // The dialog runs an event loop, so the request may be gone afterwards.
+  QPointer<QWebEngineDownloadRequest> download(request);
+  const QString path = QFileDialog::getSaveFileName(
+      QApplication::activeWindow(), QObject::tr("Save File"),
+      QDir(download->downloadDirectory()).filePath(download->downloadFileName()));
+  if (!download)
+    return;
+  if (path.isEmpty()) {
+    download->cancel();
+    return;
+  }
+
+  const QFileInfo target(path);
+  download->setDownloadDirectory(target.absolutePath());
+  download->setDownloadFileName(target.fileName());
+  QObject::connect(
+      request, &QWebEngineDownloadRequest::isFinishedChanged, request,
+      [request, path]() {
+        if (request->state() ==
+            QWebEngineDownloadRequest::DownloadInterrupted) {
+          qWarning() << "Download failed:" << request->interruptReasonString();
+          QMessageBox::warning(QApplication::activeWindow(),
+                               QObject::tr("Download failed"),
+                               QObject::tr("Could not save %1: %2")
+                                   .arg(QDir::toNativeSeparators(path),
+                                        request->interruptReasonString()));
+        }
+      });
+  download->accept();
+}
 
 // Custom QWebEnginePage to capture console logs (debug builds/runs only -
 // page console output can contain page data and must not land in user logs).
@@ -54,6 +98,8 @@ QWebEngineProfile *getPersistentProfile() {
     profile->setCachePath(storagePath + "/WebEngineCache");
     profile->setPersistentCookiesPolicy(
         QWebEngineProfile::AllowPersistentCookies);
+    QObject::connect(profile, &QWebEngineProfile::downloadRequested, profile,
+                     &onDownloadRequested);
   }
   return profile;
 }
@@ -82,6 +128,14 @@ WebViewContainer::WebViewContainer(QWidget *parent) : QWebEngineView(parent) {
           &WebViewContainer::onLoadFinished);
   connect(page, &QWebEnginePage::renderProcessTerminated, this,
           &WebViewContainer::onRenderProcessTerminated);
+  connect(page, &QWebEnginePage::newWindowRequested, this,
+          &WebViewContainer::onNewWindowRequested);
+
+  m_freezeTimer = new QTimer(this);
+  m_freezeTimer->setSingleShot(true);
+  m_freezeTimer->setInterval(FREEZE_DELAY_MS);
+  connect(m_freezeTimer, &QTimer::timeout, this,
+          &WebViewContainer::freezeIfIdle);
 
   // Install event filter on focus proxy to catch wheel events
   if (focusProxy()) {
@@ -90,6 +144,8 @@ WebViewContainer::WebViewContainer(QWidget *parent) : QWebEngineView(parent) {
 }
 
 void WebViewContainer::loadResource(const WebResource &resource) {
+  wake();
+  m_pendingOpen.reset();
   m_resourceId = resource.id;
   setZoomFactor(resource.zoomFactor);
 
@@ -117,8 +173,10 @@ void WebViewContainer::insertAltText(const QString &text) {
 }
 
 void WebViewContainer::runOpenScript(bool alt, const QString &text) {
-  if (isLoading()) {
-    qWarning() << "Cannot execute open script: page is loading";
+  // m_hasLoadedOk covers the moment right after load(), when the page does not
+  // report isLoading() yet.
+  if (isLoading() || !m_hasLoadedOk) {
+    m_pendingOpen = qMakePair(alt, text);
     return;
   }
 
@@ -154,8 +212,8 @@ void WebViewContainer::runOpenScript(bool alt, const QString &text) {
 }
 
 void WebViewContainer::reloadPage() {
-  if (m_resourceUrl.isValid() && url().scheme() != QLatin1String("http") &&
-      url().scheme() != QLatin1String("https")) {
+  wake();
+  if (m_resourceUrl.isValid() && !isWebUrl(url())) {
     // Currently showing an internal error page: navigate back to the resource.
     load(m_resourceUrl);
   } else {
@@ -168,27 +226,26 @@ bool WebViewContainer::isLoading() const {
 }
 
 void WebViewContainer::onLoadFinished(bool ok) {
-  const bool isResourcePage = url().scheme() == QLatin1String("http") ||
-                              url().scheme() == QLatin1String("https");
-
   if (ok) {
     emit pageLoaded(true);
-    if (!isResourcePage) {
-      return; // Internal error page: no theme/init script needed.
+    if (!isWebUrl(url())) {
+      return; // Internal error page: no scripts needed.
     }
     m_hasLoadedOk = true;
     m_crashCount = 0;
-
-    // Apply dark theme preference to the page
-    applyWebViewTheme(m_darkThemeEnabled);
 
     WebResource resource =
         ResourceManager::instance()->getResourceById(m_resourceId);
     if (resource.isValid() && !resource.initScript.isEmpty()) {
       page()->runJavaScript(resource.initScript);
     }
+    if (m_pendingOpen) {
+      const auto [alt, text] = *std::exchange(m_pendingOpen, std::nullopt);
+      runOpenScript(alt, text);
+    }
   } else {
     qWarning() << "Page load failed:" << m_resourceUrl.toString();
+    m_pendingOpen.reset();
     emit pageLoaded(false);
     // loadFinished(false) also fires for aborted navigations on an already
     // rendered page; only replace content that never loaded successfully.
@@ -224,91 +281,81 @@ void WebViewContainer::showErrorPage(const QString &message) {
   const QString retryLink =
       retryHref.isEmpty()
           ? QString()
-          : QString("<p><a style='color:#4da3ff' href=\"%1\">Retry</a></p>")
+          : QString("<p><a href=\"%1\">Retry</a></p>")
                 .arg(retryHref);
 
   const QString html =
-      QString("<html><body style='margin:0;font-family:sans-serif;"
-              "background:%1;color:%2;display:flex;align-items:center;"
+      QString("<html style='color-scheme:light dark'>"
+              "<body style='margin:0;font-family:sans-serif;"
+              "display:flex;align-items:center;"
               "justify-content:center;height:100vh'>"
-              "<div style='text-align:center'><h2>%3</h2>%4</div>"
+              "<div style='text-align:center'><h2>%1</h2>%2</div>"
               "</body></html>")
-          .arg(m_darkThemeEnabled ? "#2b2b2b" : "#f5f5f5",
-               m_darkThemeEnabled ? "#dddddd" : "#333333",
-               message.toHtmlEscaped(), retryLink);
+          .arg(message.toHtmlEscaped(), retryLink);
   setHtml(html);
 }
 
-void WebViewContainer::contextMenuEvent(QContextMenuEvent *event) {
-  // Disable context menu for cleaner UI
-  event->ignore();
-}
-
-void WebViewContainer::applyWebViewTheme(bool darkTheme) {
-  m_darkThemeEnabled = darkTheme;
-
-  if (!page())
+void WebViewContainer::onNewWindowRequested(
+    QWebEngineNewWindowRequest &request) {
+  const QUrl target = request.requestedUrl();
+  const bool isTab =
+      request.destination() == QWebEngineNewWindowRequest::InNewTab ||
+      request.destination() == QWebEngineNewWindowRequest::InNewBackgroundTab;
+  if (isTab && isWebUrl(target) && target.host() != url().host()) {
+    QDesktopServices::openUrl(target);
     return;
-
-  // Remove any existing theme script
-  QWebEngineScriptCollection &scripts = page()->scripts();
-  QList<QWebEngineScript> existingScripts =
-      scripts.find("__colorSchemeOverride");
-  for (const QWebEngineScript &s : existingScripts) {
-    scripts.remove(s);
   }
 
-  // Create JavaScript that overrides matchMedia BEFORE any page JS runs
-  QString scriptSource = QString(R"(
-    (function() {
-      const isDark = %1;
-      const colorScheme = isDark ? 'dark' : 'light';
+  // Login pop-ups and same-site links need this app's cookies and
+  // window.opener. Being a child keeps the pop-up above an always-on-top main
+  // window and deletes its page before the profile.
+  auto *popup = new QWebEngineView(window());
+  popup->setWindowFlag(Qt::Window);
+  popup->setAttribute(Qt::WA_DeleteOnClose);
+  auto *popupPage = new LoggingWebEnginePage(page()->profile(), popup);
+  popup->setPage(popupPage);
+  connect(popupPage, &QWebEnginePage::newWindowRequested, this,
+          &WebViewContainer::onNewWindowRequested);
+  connect(popupPage, &QWebEnginePage::windowCloseRequested, popup,
+          &QWidget::close);
+  // There is no address bar: show the host so a login can be checked.
+  connect(popupPage, &QWebEnginePage::urlChanged, popup,
+          [popup](const QUrl &url) { popup->setWindowTitle(url.host()); });
 
-      // Override matchMedia for prefers-color-scheme queries
-      const originalMatchMedia = window.matchMedia.bind(window);
-      Object.defineProperty(window, 'matchMedia', {
-        value: function(query) {
-          if (query === '(prefers-color-scheme: dark)') {
-            return {
-              matches: isDark,
-              media: query,
-              onchange: null,
-              addListener: function(cb) { /* deprecated */ },
-              removeListener: function(cb) { /* deprecated */ },
-              addEventListener: function(type, cb) {},
-              removeEventListener: function(type, cb) {},
-              dispatchEvent: function(e) { return true; }
-            };
-          } else if (query === '(prefers-color-scheme: light)') {
-            return {
-              matches: !isDark,
-              media: query,
-              onchange: null,
-              addListener: function(cb) {},
-              removeListener: function(cb) {},
-              addEventListener: function(type, cb) {},
-              removeEventListener: function(type, cb) {},
-              dispatchEvent: function(e) { return true; }
-            };
-          }
-          return originalMatchMedia(query);
-        },
-        writable: false,
-        configurable: false
-      });
-    })();
-  )")
-                             .arg(darkTheme ? "true" : "false");
+  const QSize size = request.requestedGeometry().size();
+  popup->resize(size.width() > 100 && size.height() > 100 ? size
+                                                          : QSize(600, 700));
+  request.openIn(popupPage);
+  popup->show();
+}
 
-  // Create user script that runs at document creation (BEFORE page JS)
-  QWebEngineScript script;
-  script.setName("__colorSchemeOverride");
-  script.setSourceCode(scriptSource);
-  script.setInjectionPoint(QWebEngineScript::DocumentCreation);
-  script.setWorldId(QWebEngineScript::MainWorld);
-  script.setRunsOnSubFrames(true);
+void WebViewContainer::freezeIfIdle() {
+  // The recommended state stays Active while the page plays audio, loads etc.
+  if (page()->recommendedState() == QWebEnginePage::LifecycleState::Active) {
+    m_freezeTimer->start();
+    return;
+  }
+  // ponytail: freezing stops background CPU use but frees no memory. Discarding
+  // three real tabs freed about 90 of 710 MB, at the price of a reload and lost
+  // unsaved input. Use it if memory matters more.
+  page()->setLifecycleState(QWebEnginePage::LifecycleState::Frozen);
+}
 
-  scripts.insert(script);
+void WebViewContainer::wake() {
+  page()->setLifecycleState(QWebEnginePage::LifecycleState::Active);
+  if (!isVisible()) {
+    m_freezeTimer->start();
+  }
+}
+
+void WebViewContainer::showEvent(QShowEvent *event) {
+  m_freezeTimer->stop();
+  QWebEngineView::showEvent(event); // Also makes a frozen page active again
+}
+
+void WebViewContainer::hideEvent(QHideEvent *event) {
+  QWebEngineView::hideEvent(event);
+  m_freezeTimer->start();
 }
 
 bool WebViewContainer::eventFilter(QObject *obj, QEvent *event) {

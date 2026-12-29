@@ -47,13 +47,6 @@ WebResource ResourceManager::getResourceById(const QString& id) const {
     return WebResource();
 }
 
-WebResource ResourceManager::getResourceByIndex(int index) const {
-    if (index >= 0 && index < m_resources.size()) {
-        return m_resources.at(index);
-    }
-    return WebResource();
-}
-
 int ResourceManager::getResourceCount() const {
     return m_resources.size();
 }

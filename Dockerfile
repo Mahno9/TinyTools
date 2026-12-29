@@ -30,20 +30,21 @@ RUN powershell -NoProfile -ExecutionPolicy Bypass -Command `
     "iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))"
 
 # Install tools dependencies: Git, Python, Ninja
-RUN choco install -y git python ninja
+RUN choco install -y git python ninja 7zip
 
-# Install pip and aqtinstall (for installing Qt)
+# Install pip and aqtinstall (for installing Qt); same pinned commit as
+# .github/workflows/build.yml, which explains why
 RUN python -m pip install --upgrade pip && `
-    python -m pip install aqtinstall
+    python -m pip install "git+https://github.com/miurahr/aqtinstall.git@d8759ecd8b"
 
-# Install Qt 6.3.0 for MSVC 2019 64-bit
+# Install Qt 6.10.3 for MSVC 2022 64-bit (the default QTDIR in build.bat)
 # We install it to C:\Qt
-RUN mkdir C:\Qt && `
-    python -m aqt install-qt windows desktop 6.3.0 win64_msvc2019_64 --outputdir C:\Qt --modules qtwebengine qtwebchannel qtpositioning
+RUN mkdir C:\Qt\6.10.3\msvc2022_64 && `
+    python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 --outputdir C:\Qt --modules qtwebengine qtwebchannel qtpositioning -E 7z
 
 # Add Qt, CMake, and Ninja to PATH
 # Note: Visual Studio tools are best accessed via the developer command prompt, so we set that as entrypoint.
-ENV PATH="C:\Qt\6.3.0\msvc2019_64\bin;C:\Program Files\Git\cmd;C:\Python312;C:\Python312\Scripts;C:\Windows\system32;C:\Windows"
+ENV PATH="C:\Qt\6.10.3\msvc2022_64\bin;C:\Program Files\Git\cmd;C:\Program Files\7-Zip;C:\Python312;C:\Python312\Scripts;C:\Windows\system32;C:\Windows"
 
 # Define the working directory
 WORKDIR C:/app

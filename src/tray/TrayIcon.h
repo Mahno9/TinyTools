@@ -16,11 +16,6 @@ public:
     void show();
     void showNotification(const QString& title, const QString& message);
 
-signals:
-    void showWindowRequested();
-    void hideWindowRequested();
-    void quitRequested();
-
 private slots:
     void onActivated(QSystemTrayIcon::ActivationReason reason);
     void onShowWindow();

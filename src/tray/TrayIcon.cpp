@@ -66,10 +66,7 @@ void TrayIcon::createContextMenu() {
     menu->addSeparator();
 
     QAction* quitAction = menu->addAction("Exit");
-    connect(quitAction, &QAction::triggered, this, [this]() {
-        emit quitRequested();
-        QCoreApplication::quit();
-    });
+    connect(quitAction, &QAction::triggered, this, []() { QCoreApplication::quit(); });
 
     m_trayIcon->setContextMenu(menu);
 }
@@ -99,7 +96,6 @@ void TrayIcon::onShowWindow() {
         return;
     }
     m_mainWindow->showAndActivate();
-    emit showWindowRequested();
 }
 
 void TrayIcon::onHideWindow() {
@@ -107,7 +103,6 @@ void TrayIcon::onHideWindow() {
         return;
     }
     m_mainWindow->hide();
-    emit hideWindowRequested();
 }
 
 void TrayIcon::showNotification(const QString& title, const QString& message) {

@@ -18,6 +18,7 @@ private slots:
     void testSaveAndLoad();
     void testHotkeyRoundTrip();
     void testValueBounds();
+    void testOldDarkThemeFlagIsKept();
     void testCorruptConfigIsBackedUp();
     void testRegistryPathIsQuoted();
     void testNoStaleDataAfterReset();
@@ -49,7 +50,7 @@ void TestConfig::testDefaultValues() {
     QCOMPARE(config->getAlwaysOnTop(), true);
     QCOMPARE(config->getAutoStartOnLogin(), false);
     QCOMPARE(config->getMinimizeToTray(), true);
-    QCOMPARE(config->getDarkTheme(), false);
+    QCOMPARE(config->getTheme(), Qt::ColorScheme::Unknown);
 }
 
 void TestConfig::testSetAndGetValues() {
@@ -76,8 +77,8 @@ void TestConfig::testSetAndGetValues() {
     config->setMinimizeToTray(false);
     QCOMPARE(config->getMinimizeToTray(), false);
 
-    config->setDarkTheme(true);
-    QCOMPARE(config->getDarkTheme(), true);
+    config->setTheme(Qt::ColorScheme::Dark);
+    QCOMPARE(config->getTheme(), Qt::ColorScheme::Dark);
 }
 
 void TestConfig::testSaveAndLoad() {
@@ -122,14 +123,22 @@ void TestConfig::testValueBounds() {
     QCOMPARE(config->getWindowOpacity(), 20);
 
     config->setWindowWidth(10000);
-    QCOMPARE(config->getWindowWidth(), 1920);
+    QCOMPARE(config->getWindowWidth(), 10000); // fitted to the screen on restore
     config->setWindowWidth(10);
     QCOMPARE(config->getWindowWidth(), 400);
 
     config->setWindowHeight(10000);
-    QCOMPARE(config->getWindowHeight(), 1080);
+    QCOMPARE(config->getWindowHeight(), 10000);
     config->setWindowHeight(10);
     QCOMPARE(config->getWindowHeight(), 300);
+}
+
+void TestConfig::testOldDarkThemeFlagIsKept() {
+    AppConfig *config = AppConfig::instance();
+    for (bool dark : {true, false}) {
+        config->setConfigObject({{"general", QJsonObject{{"darkTheme", dark}}}});
+        QCOMPARE(config->getTheme(), dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    }
 }
 
 void TestConfig::testCorruptConfigIsBackedUp() {

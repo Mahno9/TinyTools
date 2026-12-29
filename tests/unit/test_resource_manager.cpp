@@ -26,6 +26,7 @@ private slots:
     void testClearAllResources();
     void testSetResourceZoomIsSilent();
     void testSaveLoadRoundTrip();
+    void testLastUsedSurvivesRestart();
     void testReorderResources();
     void testStartupResourceFallback();
     void testImportCapAtMaxResources();
@@ -167,6 +168,23 @@ void TestResourceManager::testSaveLoadRoundTrip() {
     QCOMPARE(rm2->getStartupMode(), ResourceManager::SelectedResource);
     QCOMPARE(rm2->getDefaultResourceId(), a.id);
     QCOMPARE(rm2->getLastUsedResourceId(), b.id);
+}
+
+void TestResourceManager::testLastUsedSurvivesRestart() {
+    auto *rm = ResourceManager::instance();
+    WebResource a = makeResource("A", "https://a.com");
+    WebResource b = makeResource("B", "https://b.com");
+    rm->addResource(a);
+    rm->addResource(b);
+    rm->setLastUsedResourceId(b.id);
+    QVERIFY(rm->saveToConfig());
+
+    // Drop both singletons so the state can only come from disk
+    ResourceManager::cleanupInstance();
+    AppConfig::cleanupInstance();
+    QVERIFY(AppConfig::instance()->load());
+    QVERIFY(ResourceManager::instance()->loadFromConfig());
+    QCOMPARE(ResourceManager::instance()->getStartupResource().id, b.id);
 }
 
 void TestResourceManager::testReorderResources() {

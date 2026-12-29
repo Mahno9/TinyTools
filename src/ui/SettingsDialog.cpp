@@ -5,9 +5,6 @@
 #include "../models/ResourceManager.h"
 #include "HotkeyEdit.h"
 
-#ifdef Q_OS_WIN
-#include <dwmapi.h>
-#endif
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,68 +41,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
 }
 
 void SettingsDialog::setupUI() {
-  // Apply theme based on config
-  bool darkTheme = AppConfig::instance()->getDarkTheme();
-  if (darkTheme) {
-#ifdef Q_OS_WIN
-    BOOL useDarkMode = TRUE;
-    // DWMWA_USE_IMMERSIVE_DARK_MODE is 20
-    DwmSetWindowAttribute(reinterpret_cast<HWND>(winId()), 20, &useDarkMode,
-                          sizeof(useDarkMode));
-#endif
-    setStyleSheet(
-        "QDialog { background-color: #2b2b2b; color: #ddd; }"
-        "QTabWidget::pane { border: 1px solid #444; background: #333; }"
-        "QTabBar::tab { background: #3b3b3b; color: #aaa; padding: 8px 16px; "
-        "border: none; }"
-        "QTabBar::tab:selected { background: #555; color: #fff; }"
-        "QTabBar::tab:hover { background: #444; }"
-        "QGroupBox { border: 1px solid #555; margin-top: 10px; padding-top: "
-        "10px; color: #ccc; }"
-        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 "
-        "5px; }"
-        "QLabel { color: #ccc; }"
-        "QLineEdit, QSpinBox, QComboBox, QPlainTextEdit { background: #3b3b3b; "
-        "color: #ddd; border: 1px solid #555; padding: 4px; }"
-        "QLineEdit:focus, QSpinBox:focus, QComboBox:focus, "
-        "QPlainTextEdit:focus { border-color: #0078d7; }"
-        "QPushButton { background: #444; color: #ddd; border: 1px solid #555; "
-        "padding: 6px 12px; }"
-        "QPushButton:hover { background: #555; }"
-        "QPushButton:pressed { background: #333; }"
-        "QCheckBox { color: #ccc; }"
-        "QRadioButton { color: #ddd; }"
-        "QScrollArea { background: transparent; border: none; }"
-        "QScrollBar:vertical { background: #333; width: 12px; }"
-        "QScrollBar::handle:vertical { background: #555; min-height: 20px; }"
-        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { "
-        "height: 0; }");
-  } else {
-    // Light theme (default)
-    setStyleSheet(
-        "QDialog { background-color: #f5f5f5; color: #333; }"
-        "QTabWidget::pane { border: 1px solid #ccc; background: #fff; }"
-        "QTabBar::tab { background: #e0e0e0; color: #555; padding: 8px 16px; "
-        "border: none; }"
-        "QTabBar::tab:selected { background: #fff; color: #000; }"
-        "QTabBar::tab:hover { background: #d0d0d0; }"
-        "QGroupBox { border: 1px solid #ccc; margin-top: 10px; padding-top: "
-        "10px; color: #333; }"
-        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 "
-        "5px; }"
-        "QLabel { color: #333; }"
-        "QLineEdit, QSpinBox, QComboBox, QPlainTextEdit { background: #fff; "
-        "color: #333; border: 1px solid #ccc; padding: 4px; }"
-        "QLineEdit:focus, QSpinBox:focus, QComboBox:focus, "
-        "QPlainTextEdit:focus { border-color: #0078d7; }"
-        "QPushButton { background: #e0e0e0; color: #333; border: 1px solid "
-        "#ccc; padding: 6px 12px; }"
-        "QPushButton:hover { background: #d0d0d0; }"
-        "QPushButton:pressed { background: #c0c0c0; }"
-        "QCheckBox { color: #333; }"
-        "QScrollArea { background: transparent; border: none; }");
-  }
-
   QVBoxLayout *mainLayout = new QVBoxLayout(this);
 
   // Create tab widget
@@ -221,9 +156,12 @@ void SettingsDialog::setupGeneralTab(QWidget *tab) {
       "Close button hides the window to tray instead of quitting");
   generalLayout->addRow("Minimize to Tray:", m_minimizeToTrayCheckBox);
 
-  m_darkThemeCheckBox = new QCheckBox(this);
-  m_darkThemeCheckBox->setToolTip("Enable dark theme");
-  generalLayout->addRow("Dark Theme:", m_darkThemeCheckBox);
+  m_themeCombo = new QComboBox(this);
+  m_themeCombo->addItem("Follow system", int(Qt::ColorScheme::Unknown));
+  m_themeCombo->addItem("Light", int(Qt::ColorScheme::Light));
+  m_themeCombo->addItem("Dark", int(Qt::ColorScheme::Dark));
+  m_themeCombo->setToolTip("Changing the theme reloads the open pages");
+  generalLayout->addRow("Theme:", m_themeCombo);
 
   layout->addWidget(generalGroup);
   layout->addStretch();
@@ -268,8 +206,6 @@ void SettingsDialog::setupResourcesTab(QWidget *tab) {
   m_resourceScrollArea->setMinimumHeight(200);
 
   QWidget *scrollContent = new QWidget();
-  scrollContent->setObjectName("scrollContent");
-  scrollContent->setStyleSheet("background: transparent;");
   m_resourcePanelsLayout = new QVBoxLayout(scrollContent);
   m_resourcePanelsLayout->addStretch();
   m_resourceScrollArea->setWidget(scrollContent);
@@ -308,8 +244,8 @@ void SettingsDialog::setupResourcesTab(QWidget *tab) {
 // Helper class for collapsible resource panel
 class ResourcePanel : public QWidget {
 public:
-  ResourcePanel(const WebResource &resource, bool darkTheme,
-                QWidget *parent = nullptr)
+  explicit ResourcePanel(const WebResource &resource,
+                         QWidget *parent = nullptr)
       : QWidget(parent), m_resourceId(resource.id) {
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
@@ -317,19 +253,6 @@ public:
 
     // Header button
     m_toggleButton = new QToolButton(this);
-    if (darkTheme) {
-      m_toggleButton->setStyleSheet(
-          "QToolButton { border: none; background: #3b3b3b; color: #ddd; "
-          "text-align: left; "
-          "padding: 5px; font-weight: bold; } QToolButton:hover { background: "
-          "#4e4e4e; }");
-    } else {
-      m_toggleButton->setStyleSheet(
-          "QToolButton { border: none; background: #e0e0e0; color: #000; "
-          "text-align: left; "
-          "padding: 5px; font-weight: bold; } QToolButton:hover { background: "
-          "#d0d0d0; }");
-    }
     m_toggleButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_toggleButton->setArrowType(Qt::RightArrow);
     m_toggleButton->setText(resource.name);
@@ -480,8 +403,7 @@ private:
 };
 
 QWidget *SettingsDialog::createResourcePanel(const WebResource &resource) {
-  bool darkTheme = AppConfig::instance()->getDarkTheme();
-  ResourcePanel *panel = new ResourcePanel(resource, darkTheme, this);
+  ResourcePanel *panel = new ResourcePanel(resource, this);
   panel->setDeleteAction(
       [this, id = resource.id]() { onResourceDeleteClicked(id); });
 
@@ -617,7 +539,8 @@ void SettingsDialog::loadSettings() {
   m_showWindowOnStartupCheckBox->setChecked(config->getShowWindowOnStartup());
   m_autoStartOnLoginCheckBox->setChecked(config->getAutoStartOnLogin());
   m_minimizeToTrayCheckBox->setChecked(config->getMinimizeToTray());
-  m_darkThemeCheckBox->setChecked(config->getDarkTheme());
+  m_themeCombo->setCurrentIndex(
+      m_themeCombo->findData(int(config->getTheme())));
 
   ResourceManager *rm = ResourceManager::instance();
   m_workingResources = rm->getAllResources();
@@ -694,6 +617,12 @@ bool SettingsDialog::validateSettings(QString *error) const {
              "intercept normal typing system-wide.";
     return false;
   }
+  if (!HotkeyManager::toVirtualKey(mainKey) ||
+      !HotkeyManager::toVirtualKey(altKey)) {
+    *error = "This key cannot be used in a global hotkey. Choose a letter, "
+             "digit, function or navigation key.";
+    return false;
+  }
   if (mainKey == altKey && mainMod == altMod) {
     *error = "Main and Alternative hotkeys must be different.";
     return false;
@@ -736,7 +665,7 @@ bool SettingsDialog::saveSettings() {
   config->setShowWindowOnStartup(m_showWindowOnStartupCheckBox->isChecked());
   config->setAutoStartOnLogin(m_autoStartOnLoginCheckBox->isChecked());
   config->setMinimizeToTray(m_minimizeToTrayCheckBox->isChecked());
-  config->setDarkTheme(m_darkThemeCheckBox->isChecked());
+  config->setTheme(Qt::ColorScheme(m_themeCombo->currentData().toInt()));
 
   // Apply the working copy to ResourceManager as a diff
   ResourceManager *rm = ResourceManager::instance();
@@ -815,7 +744,7 @@ void SettingsDialog::onResetClicked() {
   m_showWindowOnStartupCheckBox->setChecked(true);
   m_autoStartOnLoginCheckBox->setChecked(false);
   m_minimizeToTrayCheckBox->setChecked(true);
-  m_darkThemeCheckBox->setChecked(false);
+  m_themeCombo->setCurrentIndex(0);
 
   m_startupLastUsedRadio->setChecked(true);
 }

@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QStackedWidget>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -35,8 +36,20 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
 
   resize(config->getWindowWidth(), config->getWindowHeight());
   move(config->getWindowX(), config->getWindowY());
+  fitToScreen();
   setWindowOpacity(config->getWindowOpacity() / 100.0);
-  applyWebViewTheme(config->getDarkTheme());
+  applyHeaderStyle();
+
+  // Open pages keep their old color scheme until they are reloaded.
+  // Queued: the signal comes before the palette and WebEngine are updated.
+  connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+          [this]() {
+            applyHeaderStyle();
+            for (WebViewContainer *view : std::as_const(m_resourceViews)) {
+              view->reloadPage();
+            }
+          },
+          Qt::QueuedConnection);
 
   // Connect to ResourceManager signals
   ResourceManager *rm = ResourceManager::instance();
@@ -49,27 +62,34 @@ MainWindow::MainWindow(ClipboardManager *clipboardManager, QWidget *parent)
   connect(rm, &ResourceManager::resourceUpdated, this,
           &MainWindow::onResourceUpdated);
 
-  // Initialize resources
-  refreshResources();
-
-  // Set initial resource based on startup settings
-  WebResource startupResource = rm->getStartupResource();
-  if (startupResource.isValid()) {
-    switchToResourceById(startupResource.id);
-  } else if (!m_tabResourceIds.isEmpty()) {
-    switchToResource(0);
-  }
+  refreshResources(); // Also opens the startup resource
 }
 
-MainWindow::~MainWindow() { saveGeometryToConfig(); }
+MainWindow::~MainWindow() { saveState(); }
 
-void MainWindow::saveGeometryToConfig() {
-  AppConfig *config = AppConfig::instance();
-  config->setWindowWidth(width());
-  config->setWindowHeight(height());
-  config->setWindowX(x());
-  config->setWindowY(y());
-  config->save();
+void MainWindow::saveState() {
+  if (!isMinimized() && !isMaximized()) {
+    AppConfig *config = AppConfig::instance();
+    config->setWindowWidth(width());
+    config->setWindowHeight(height());
+    config->setWindowX(x());
+    config->setWindowY(y());
+  }
+  // Writes the whole config, including the last used tab and zoom levels.
+  ResourceManager::instance()->saveToConfig();
+}
+
+void MainWindow::fitToScreen() {
+  const QScreen *screen = QGuiApplication::screenAt(geometry().center());
+  if (!screen)
+    screen = QGuiApplication::primaryScreen();
+  if (!screen)
+    return;
+
+  const QRect area = screen->availableGeometry();
+  resize(size().boundedTo(area.size()));
+  move(qBound(area.left(), x(), area.right() + 1 - width()),
+       qBound(area.top(), y(), area.bottom() + 1 - height()));
 }
 
 void MainWindow::setupUI() {
@@ -82,6 +102,8 @@ void MainWindow::setupUI() {
   // Custom Title Bar (Drag Handle)
   m_dragHandle = new QWidget(this);
   m_dragHandle->setFixedHeight(30);
+  // The window background is translucent, so the header paints its own.
+  m_dragHandle->setAutoFillBackground(true);
 
   QHBoxLayout *dragHandleLayout = new QHBoxLayout(m_dragHandle);
   dragHandleLayout->setContentsMargins(0, 0, 5, 0);
@@ -148,11 +170,11 @@ void MainWindow::setupWebView() {
   // m_webView tracks the currently active view
   m_webView = nullptr;
 
-  // Debounce timer: zoom saves fire only after 500ms of scroll idle
-  m_zoomSaveTimer = new QTimer(this);
-  m_zoomSaveTimer->setSingleShot(true);
-  m_zoomSaveTimer->setInterval(500);
-  connect(m_zoomSaveTimer, &QTimer::timeout, this,
+  // Debounce timer: zoom and tab changes are saved after 500ms of idle
+  m_saveTimer = new QTimer(this);
+  m_saveTimer->setSingleShot(true);
+  m_saveTimer->setInterval(500);
+  connect(m_saveTimer, &QTimer::timeout, this,
           []() { ResourceManager::instance()->saveToConfig(); });
 }
 
@@ -182,9 +204,13 @@ void MainWindow::refreshResources() {
 
   m_tabBar->blockSignals(false);
 
-  // Restore selection or select first
-  if (!previousId.isEmpty() && m_tabResourceIds.contains(previousId)) {
-    switchToResourceById(previousId);
+  // Restore the selection; on startup that is the configured resource
+  const QString targetId =
+      previousId.isEmpty()
+          ? ResourceManager::instance()->getStartupResource().id
+          : previousId;
+  if (m_tabResourceIds.contains(targetId)) {
+    switchToResourceById(targetId);
   } else if (m_tabBar->count() > 0) {
     switchToResource(0);
   } else {
@@ -198,6 +224,7 @@ void MainWindow::onTabChanged(int index) {
     if (resourceId != m_currentResourceId) {
       m_currentResourceId = resourceId;
       ResourceManager::instance()->setLastUsedResourceId(resourceId);
+      m_saveTimer->start();
       loadCurrentResource();
     }
   }
@@ -260,7 +287,6 @@ void MainWindow::loadCurrentResource() {
   connect(view, &WebViewContainer::zoomChanged, this,
           &MainWindow::onZoomChanged);
 
-  view->applyWebViewTheme(AppConfig::instance()->getDarkTheme());
   view->loadResource(resource);
 
   m_stackedWidget->addWidget(view);
@@ -358,10 +384,14 @@ void MainWindow::showAndActivate() {
   raise();
   activateWindow();
 
-  // Ensure on screen
-  QScreen *screen = QGuiApplication::screenAt(pos());
-  if (!screen)
-    move(100, 100);
+  // Its monitor may be gone: the title bar must be reachable
+  const QRect titleBar(pos(), QSize(width(), m_dragHandle->height()));
+  bool reachable = false;
+  for (const QScreen *screen : QGuiApplication::screens()) {
+    reachable = reachable || screen->availableGeometry().intersects(titleBar);
+  }
+  if (!reachable)
+    fitToScreen();
 
   if (m_webView) {
     m_webView->setFocus();
@@ -396,68 +426,22 @@ void MainWindow::toggleAlwaysOnTop() {
   if (wasVisible) {
     show();
   }
+  AppConfig::instance()->setAlwaysOnTop(flags & Qt::WindowStaysOnTopHint);
+  m_saveTimer->start();
 }
 
-void MainWindow::applyWebViewTheme(bool darkTheme) {
-  // Apply to all loaded views
-  for (auto view : m_resourceViews) {
-    view->applyWebViewTheme(darkTheme);
-  }
-
-  // Apply theme to drag handle and header elements
-  if (darkTheme) {
-    m_dragHandle->setStyleSheet("background-color: #2b2b2b;");
-    m_settingsButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #fff; border: "
-        "none; font-size: 16px; }"
-        "QPushButton:hover { background-color: #3b3b3b; }");
-    m_minimizeButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #fff; border: "
-        "none; font-weight: bold; }"
-        "QPushButton:hover { background-color: #3b3b3b; }");
-    m_closeButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #fff; border: "
-        "none; }"
-        "QPushButton:hover { background-color: #e81123; }");
-    m_tabBar->setStyleSheet("QTabBar::tab { "
-                            "   background: transparent; color: #aaa; padding: "
-                            "5px 10px; border: none; "
-                            "   min-width: 80px; max-width: 150px; "
-                            "} "
-                            "QTabBar::tab:selected { "
-                            "   color: #fff; background: #3b3b3b; "
-                            "border-bottom: 2px solid #0078d7; "
-                            "} "
-                            "QTabBar::tab:hover { "
-                            "   background: #333; color: #fff; "
-                            "}");
-  } else {
-    m_dragHandle->setStyleSheet("background-color: #f0f0f0;");
-    m_settingsButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #333; border: "
-        "none; font-size: 16px; }"
-        "QPushButton:hover { background-color: #ddd; }");
-    m_minimizeButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #333; border: "
-        "none; font-weight: bold; }"
-        "QPushButton:hover { background-color: #ddd; }");
-    m_closeButton->setStyleSheet(
-        "QPushButton { background-color: transparent; color: #333; border: "
-        "none; }"
-        "QPushButton:hover { background-color: #e81123; color: #fff; }");
-    m_tabBar->setStyleSheet("QTabBar::tab { "
-                            "   background: transparent; color: #555; padding: "
-                            "5px 10px; border: none; "
-                            "   min-width: 80px; max-width: 150px; "
-                            "} "
-                            "QTabBar::tab:selected { "
-                            "   color: #000; background: #e0e0e0; "
-                            "border-bottom: 2px solid #0078d7; "
-                            "} "
-                            "QTabBar::tab:hover { "
-                            "   background: #ddd; color: #000; "
-                            "}");
-  }
+void MainWindow::applyHeaderStyle() {
+  // Colors come from the palette, which follows the color scheme.
+  m_dragHandle->setStyleSheet(
+      "QPushButton { background: transparent; border: none; font-size: 14px; }"
+      "QPushButton:hover { background: palette(midlight); }"
+      "QTabBar::tab { background: transparent; padding: 5px 10px; "
+      "border: none; min-width: 80px; max-width: 150px; }"
+      "QTabBar::tab:hover { background: palette(midlight); }"
+      "QTabBar::tab:selected { background: palette(button); "
+      "border-bottom: 2px solid #0078d7; }");
+  m_closeButton->setStyleSheet(
+      "QPushButton:hover { background: #e81123; color: white; }");
 }
 
 void MainWindow::onSettingsRequested() {
@@ -471,18 +455,12 @@ void MainWindow::onSettingsRequested() {
   // WindowStaysOnTopHint)
   dialog.setWindowFlags(dialog.windowFlags() | Qt::WindowStaysOnTopHint);
 
-  // Store original opacity to revert if cancelled
-  int originalOpacity = AppConfig::instance()->getWindowOpacity();
-
   // Live opacity preview while the user drags the spinbox
   connect(&dialog, &SettingsDialog::testOpacity, this, &MainWindow::setOpacity);
 
-  if (dialog.exec() == QDialog::Accepted) {
-    applySettings();
-  } else {
-    // Revert live-previewed opacity
-    setOpacity(originalOpacity);
-  }
+  dialog.exec();
+  // Also after Cancel: keeps what Apply saved and reverts the live preview.
+  applySettings();
 
   activateWindow();
   raise();
@@ -490,7 +468,6 @@ void MainWindow::onSettingsRequested() {
 
 void MainWindow::applySettings() {
   AppConfig *config = AppConfig::instance();
-  setWindowOpacity(config->getWindowOpacity() / 100.0);
 
   bool alwaysOnTop = config->getAlwaysOnTop();
   bool currentlyOnTop = (windowFlags() & Qt::WindowStaysOnTopHint);
@@ -498,7 +475,8 @@ void MainWindow::applySettings() {
     toggleAlwaysOnTop();
   }
 
-  applyWebViewTheme(config->getDarkTheme());
+  // Last: changing the window flags recreates the native window.
+  setOpacity(config->getWindowOpacity());
 }
 
 void MainWindow::setOpacity(int value) {
@@ -552,7 +530,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     hide();
     event->ignore();
   } else {
-    saveGeometryToConfig();
+    saveState();
     event->accept();
     QApplication::quit();
   }
@@ -568,10 +546,7 @@ void MainWindow::changeEvent(QEvent *event) {
 }
 
 void MainWindow::hideEvent(QHideEvent *event) {
-  // Save window geometry when hiding
-  if (!isMinimized() && !isMaximized()) {
-    saveGeometryToConfig();
-  }
+  saveState();
   QMainWindow::hideEvent(event);
 }
 
@@ -654,7 +629,7 @@ void MainWindow::onZoomChanged(const QString &resourceId, double zoomFactor) {
   ResourceManager::instance()->setResourceZoom(resourceId, zoomFactor);
 
   // Debounce: restart timer on every scroll tick; persist after 500ms idle
-  if (m_zoomSaveTimer) {
-    m_zoomSaveTimer->start();
+  if (m_saveTimer) {
+    m_saveTimer->start();
   }
 }

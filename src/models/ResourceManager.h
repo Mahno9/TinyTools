@@ -35,7 +35,6 @@ public:
     // Resource CRUD operations
     QList<WebResource> getAllResources() const;
     WebResource getResourceById(const QString& id) const;
-    WebResource getResourceByIndex(int index) const;
     int getResourceCount() const;
     int getResourceIndex(const QString& id) const;
     

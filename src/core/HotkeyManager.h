@@ -47,9 +47,9 @@ public:
     int getHotkeyKey(HotkeyType::Type type) const;
     Qt::KeyboardModifiers getHotkeyModifiers(HotkeyType::Type type) const;
 
-    // Enable/disable all hotkeys
-    void setEnabled(bool enabled);
-    bool isEnabled() const { return m_enabled; }
+    // Windows virtual-key code for a Qt::Key, or 0 if the key cannot be used
+    // as a global hotkey.
+    static int toVirtualKey(int key);
 
 protected:
     bool nativeEventFilter(const QByteArray& eventType,
@@ -68,7 +68,6 @@ private:
     };
 
     QMap<HotkeyType::Type, HotkeyData> m_hotkeys;
-    bool m_enabled;
     static int s_hotkeyIdCounter;
 
     bool unregisterHotkeyInternal(const HotkeyData& hotkey);

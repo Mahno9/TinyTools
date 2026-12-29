@@ -54,13 +54,13 @@ public:
     
     bool getAutoStartOnLogin() const;
     void setAutoStartOnLogin(bool value);
-    bool isAutoStartEnabledInRegistry() const;
     
     bool getMinimizeToTray() const;
     void setMinimizeToTray(bool value);
     
-    bool getDarkTheme() const;
-    void setDarkTheme(bool value);
+    // Qt::ColorScheme::Unknown means "follow system".
+    Qt::ColorScheme getTheme() const;
+    void setTheme(Qt::ColorScheme theme);
 
     // Raw config access (for ResourceManager)
     QJsonObject getConfigObject() const;

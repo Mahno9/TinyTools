@@ -8,6 +8,7 @@
 #include "../ui/MainWindow.h"
 #include <QApplication>
 #include <QDebug>
+#include <QStyleHints>
 
 Application::Application(QObject *parent) : QObject(parent) {}
 
@@ -26,6 +27,10 @@ void Application::initialize() {
   }
 
   ResourceManager::instance()->loadFromConfig();
+
+  // Before any view exists: pages pick the scheme up when they are created.
+  QGuiApplication::styleHints()->setColorScheme(
+      AppConfig::instance()->getTheme());
 
   setupComponents();
   connectSignals();
@@ -60,13 +65,6 @@ void Application::connectSignals() {
 
   connect(AppConfig::instance(), &AppConfig::settingsChanged, this,
           &Application::onSettingsChanged, Qt::UniqueConnection);
-
-  connect(m_trayIcon, &TrayIcon::showWindowRequested, m_mainWindow,
-          &MainWindow::showAndActivate);
-  connect(m_trayIcon, &TrayIcon::hideWindowRequested, m_mainWindow,
-          &MainWindow::hide);
-  connect(m_trayIcon, &TrayIcon::quitRequested, this,
-          []() { QApplication::quit(); });
 }
 
 QStringList Application::registerAllHotkeys() {
@@ -106,6 +104,11 @@ QStringList Application::updateAllHotkeys() {
 }
 
 void Application::notifyHotkeyFailures(const QStringList &failed) {
+  // Runs after every config save, so report the same failure only once.
+  if (failed == m_reportedHotkeyFailures) {
+    return;
+  }
+  m_reportedHotkeyFailures = failed;
   if (failed.isEmpty() || !m_trayIcon) {
     return;
   }
@@ -121,17 +124,21 @@ void Application::onHotkeyPressed(int type) {
     return;
   }
 
-  // Toggle behavior: if window is visible, hide it; otherwise show and run
-  // the resource script.
-  if (m_mainWindow->isVisible() && !m_mainWindow->isMinimized()) {
+  // Toggle behavior: hide the window only if the user is working in it.
+  // Otherwise bring it forward and run the resource script.
+  const bool wasOpen =
+      m_mainWindow->isVisible() && !m_mainWindow->isMinimized();
+  if (wasOpen && m_mainWindow->isActiveWindow()) {
     m_mainWindow->hide();
     return;
   }
 
   m_mainWindow->showAndActivate();
 
-  // Startup behavior: switch to the default tab if configured
-  if (ResourceManager::instance()->getStartupMode() ==
+  // Startup behavior: switch to the default tab if configured. A window that
+  // was already open keeps the tab the user sees.
+  if (!wasOpen &&
+      ResourceManager::instance()->getStartupMode() ==
       ResourceManager::SelectedResource) {
     m_mainWindow->switchToResourceById(
         ResourceManager::instance()->getDefaultResourceId());
@@ -151,12 +158,18 @@ void Application::onHotkeyPressed(int type) {
 }
 
 void Application::onSettingsChanged() {
-  if (m_mainWindow) {
-    m_mainWindow->applyWebViewTheme(AppConfig::instance()->getDarkTheme());
-  }
+  // No-op when unchanged, otherwise emits colorSchemeChanged.
+  QGuiApplication::styleHints()->setColorScheme(
+      AppConfig::instance()->getTheme());
   if (m_hotkeyManager) {
     // No-op for hotkeys that did not change (updateHotkey checks), so
     // geometry-only saves do not churn global hotkey registration.
     notifyHotkeyFailures(updateAllHotkeys());
+  }
+}
+
+void Application::showMainWindow() {
+  if (m_mainWindow) {
+    m_mainWindow->showAndActivate();
   }
 }

@@ -53,16 +53,16 @@ class ClipboardManager { };
 QString getText() const;
 
 // Member variables: m_ prefix with camelCase
-QString m_lastText;
+QString m_resourceId;
 
 // Constants: UPPER_SNAKE_CASE
 static const int MAX_TEXT_LENGTH = 10000;
 
 // Private methods: camelCase, no prefix
-void onClipboardChanged(QClipboard::Mode mode);
+void onLoadFinished(bool ok);
 
 // Signals: camelCase, past tense if appropriate
-void clipboardChanged(const QString& text);
+void pageLoaded(bool success);
 ```
 
 #### File Organization
@@ -138,8 +138,8 @@ connect(button, &QPushButton::clicked, [this]() {
 });
 
 // Disconnect when necessary
-disconnect(m_clipboardManager, &ClipboardManager::clipboardChanged,
-           this, &Application::onClipboardChanged);
+disconnect(m_hotkeyManager, &HotkeyManager::hotkeyPressed,
+           this, &Application::onHotkeyPressed);
 ```
 
 #### Resource Management

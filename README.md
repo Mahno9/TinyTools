@@ -10,7 +10,7 @@ A versatile, lightweight desktop utility for Windows (10/11) that provides quick
 ## Features
 
 ✨ **Lightweight & Fast**
-- Minimal memory footprint (~30-50MB RAM)
+- About 700-800 MB of memory with three sites open (each tab is a Chromium page)
 - Sub-2 second startup time
 - Efficient Qt WebEngine integration (Chromium-based)
 
@@ -63,7 +63,7 @@ A versatile, lightweight desktop utility for Windows (10/11) that provides quick
 
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+Alt+T` | Toggle Main Window (showing last used tab) |
+| `Ctrl+Alt+T` | Show the window and run the Open Script; hide it if it is already active |
 | `Ctrl+Alt+S` | Alternative Toggle (executes alternate JS logic) |
 | `Alt+[1-9]` | Switch to Resource Tab 1-9 (when window is active) |
 
@@ -76,6 +76,9 @@ The application log is `%APPDATA%\TinyTools\tinytools.log` (rotated at 5 MB).
 Set the `TINYTOOLS_DEBUG=1` environment variable to enable verbose debug logging.
 
 Notes:
+- **Theme** can follow Windows or be fixed to light or dark. Changing it reloads the open pages.
+- Links that open a new tab on another site go to the default browser. Pop-up windows, such as
+  logins, open inside the app and share its cookies.
 - The **Minimize to Tray** setting controls the close button: enabled (default) hides
   the window to the tray, disabled quits the application.
 - `window.tinyToolsClipboard` is available to your Open/Alt scripts during execution
@@ -107,7 +110,7 @@ Notes:
 TinyTools/
 ├── src/              # Source code
 │   ├── app/         # Application core (startup, lifecycle)
-│   ├── core/        # Core managers (Clipboard, Hotkey, Network)
+│   ├── core/        # Core managers (Clipboard, Hotkey)
 │   ├── ui/          # UI components (MainWindow, SettingsDialog, WebView)
 │   ├── models/      # Data models (WebResource, ResourceManager)
 │   └── tray/        # System tray integration

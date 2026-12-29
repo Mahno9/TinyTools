@@ -31,7 +31,7 @@ TinyTools/
 │   │   ├── Application.cpp      # Main application controller
 │   │   └── Constants.h          # Global constants
 │   ├── core/
-│   │   ├── ClipboardManager.cpp # System clipboard monitoring
+│   │   ├── ClipboardManager.cpp # Clipboard access (read on hotkey only)
 │   │   ├── HotkeyManager.cpp    # Global hotkey hook & routing
 │   ├── models/
 │   │   ├── WebResource.h        # Data struct for a single tool
@@ -109,15 +109,14 @@ A struct representing a single tool.
 2. `HotkeyManager` detects event via native filter.
 3. Emits `hotkeyPressed(type, id)`.
 4. `Application` receives signal:
-    - If **Main Toggle**: Shows/Hides `MainWindow`.
-    - If **Resource Hotkey**: Switches `MainWindow` to specific resource ID and Shows it.
-5. If "Show and Insert" logic is active, `MainWindow` grabs clipboard text via `ClipboardManager` and calls `WebViewContainer::executeScript()`.
+    - If the window is active: hides it. Otherwise: shows it and runs the script.
+5. If "Show and Insert" logic is active, `MainWindow` grabs clipboard text via `ClipboardManager` and calls `WebViewContainer::insertText()` or `insertAltText()`. While the page is loading, the
+   latest request waits and runs after the init script.
 
 ### 3. Resource Injection
 1. `WebViewContainer` finishes loading URL.
-2. Checks if `m_openScript` is defined for current resource.
-3. If text insertion is requested, replaces `%1` placeholder in script with escaped clipboard text.
-4. Runs `page()->runJavaScript()`.
+2. Runs the resource's init script.
+3. If text insertion was requested, sets `window.tinyToolsClipboard` and runs the open script.
 
 ---
 

@@ -73,7 +73,7 @@ private:
   QCheckBox *m_showWindowOnStartupCheckBox;
   QCheckBox *m_autoStartOnLoginCheckBox;
   QCheckBox *m_minimizeToTrayCheckBox;
-  QCheckBox *m_darkThemeCheckBox;
+  QComboBox *m_themeCombo;
 
   // === Resources Tab widgets ===
   QRadioButton *m_startupLastUsedRadio;

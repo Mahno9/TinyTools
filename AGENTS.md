@@ -5,59 +5,41 @@ This file provides guidance for agentic coding assistants working on the TinyToo
 ## Build Commands
 
 ### Build the project
-```bash
-cd build
-cmake -G "Visual Studio 16 2019" -A x64 -DCMAKE_PREFIX_PATH="C:\Qt\6.3.0\msvc2019_64" -DCMAKE_BUILD_TYPE=Release ..
-cmake --build . --config Release
+```bat
+.\build.bat
 ```
+Run it from the repo root. It sets up the MSVC environment, deletes and recreates `build/`, configures
+a Release build with Ninja, compiles, and runs windeployqt into `build/Release/bin/`. Qt defaults to
+`C:\Qt\6.10.3\msvc2022_64`; set `QTDIR` to use another install. Close any running TinyTools first, or
+the copy step fails on the locked exe.
 
-### Build debug version
-```bash
-cmake --build . --config Debug
-```
-
-### Clean build
-```bash
-cmake --build . --target clean
-rm -rf CMakeCache.txt CMakeFiles
-```
-
-### Deploy Qt dependencies
-```bash
-cd build/Release
-windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw TinyTools.exe
-```
+### Debug build
+Ninja is single-config, so `--config Debug` has no effect. Configure a separate build directory with
+`-DCMAKE_BUILD_TYPE=Debug`.
 
 ## Testing
 
 ### Run all tests
 ```bash
 cd build
-ctest --config Release --output-on-failure
+ctest --output-on-failure
 ```
 
-### Run a single test file
+### Run a single test
 ```bash
-cd build/tests/unit
-./test_config.exe
-./test_clipboard.exe
-./test_hotkey.exe
+cd build
+ctest -R test_config --output-on-failure
 ```
-
-### Run integration tests
-```bash
-cd build/tests/integration
-./test_webview.exe
-```
+CTest puts the Qt DLLs on PATH; the test executables in `build/` don't start without them.
 
 ## Code Style Guidelines
 
 ### Naming Conventions
 - **Classes**: PascalCase (e.g., `ClipboardManager`, `MainWindow`)
 - **Functions/Methods**: camelCase (e.g., `getText()`, `initialize()`)
-- **Member Variables**: `m_` prefix with camelCase (e.g., `m_lastText`, `m_webView`)
+- **Member Variables**: `m_` prefix with camelCase (e.g., `m_resourceId`, `m_webView`)
 - **Constants**: UPPER_SNAKE_CASE (e.g., `MAX_TEXT_LENGTH`, `DEFAULT_WIDTH`)
-- **Signals**: camelCase (e.g., `clipboardChanged()`, `hotkeyPressed()`)
+- **Signals**: camelCase (e.g., `pageLoaded()`, `hotkeyPressed()`)
 
 ### File Organization
 Use `#pragma once` in headers. Structure: Q_OBJECT, public, public slots, signals, protected, private slots, private methods, member variables, Q_DISABLE_COPY.
@@ -100,12 +82,11 @@ connect(sender, &Sender::signal, receiver, &Receiver::slot, Qt::UniqueConnection
 - Check return values and handle failures gracefully
 
 ### Constants and Configuration
-Define constants in `src/app/Constants.h` using `constexpr`. Use `QSettings` for config persistence. Store config in `%APPDATA%\TinyTools\settings.json`.
+Define constants in `src/app/Constants.h` using `constexpr`. Persist config as JSON through `AppConfig`, in `%APPDATA%\TinyTools\settings.json`.
 
 ### Formatting
-- 4-space indentation (no tabs)
-- Opening brace on new line for functions/classes
-- Opening brace on same line for control structures
+- Indentation: match the file (both 2 and 4 spaces are in use); 4 spaces in new files, no tabs
+- Opening brace on the same line for functions, classes and control structures
 - Spaces around operators
 - Maximum line length: 120 characters
 
@@ -120,7 +101,7 @@ Use `#ifdef _WIN32` for Windows, `#ifdef __linux__` for Linux. Keep platform imp
 - Prefer Qt containers (QString, QList, QVector) over STL
 
 ### Testing Guidelines
-- Use QtTest framework with `test_*.cpp` naming in `tests/unit/` or `tests/integration/`
+- Use QtTest framework with `test_*.cpp` naming in `tests/unit/`
 - Use `QVERIFY()`, `QCOMPARE()` for assertions
 - Use `QSignalSpy` for signal testing
 - Clean up resources in `cleanupTestCase()`
@@ -136,10 +117,9 @@ Use `#ifdef _WIN32` for Windows, `#ifdef __linux__` for Linux. Keep platform imp
 
 ## Development Workflow
 1. Make changes following code style guidelines
-2. Build: `cmake --build . --config Release`
-3. Run tests: `ctest --config Release --output-on-failure`
+2. Build: `.\build.bat` (also deploys the Qt DLLs)
+3. Run tests: `ctest --output-on-failure`
 4. Test manually if needed
-5. Deploy: `windeployqt TinyTools.exe`
 
 ## No Lint/Typecheck Configured
 Rely on compiler warnings, Qt Creator's code analysis, and manual code review.
